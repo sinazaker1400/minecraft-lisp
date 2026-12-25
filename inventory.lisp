@@ -9,6 +9,9 @@
 ;;;; Creative mode (C) places without consuming and refills the hotbar
 ;;;; with a palette of every block.
 
+;; Defined in crafting.lisp.
+(declaim (ftype (function (integer) t) placeable-item-p pickaxe-p))
+
 (defconstant +inventory-size+ 36)
 (defconstant +hotbar-size+ 9)
 (defconstant +max-stack+ 64)
@@ -146,7 +149,8 @@ the backpack gets the rest."
   (let ((inv (game-player-inventory player))
         (blocks (list +grass+ +dirt+ +stone+ +sand+ +wood+ +leaves+
                       +snow+ +deep-stone+ +ice+ +plank+ +brick+ +glass+
-                      +glow+ +plant+)))
+                      +glow+ +plant+ +torch+ +stick+ +wooden-pickaxe+
+                      +wooden-sword+ +stone-pickaxe+ +stone-sword+)))
     (loop for block in blocks
           for i from 0 below +inventory-size+
           do (let ((stack (aref inv i)))
@@ -163,6 +167,7 @@ the backpack gets the rest."
 player is in creative mode.  Returns T if a block was placed."
   (let ((stack (selected-stack player)))
     (when (and (not (slot-empty-p stack))
+               (placeable-item-p (item-stack-item stack))
                (place-block x y z (item-stack-item stack)))
       (unless (game-player-creative player)
         (inventory-take-from-slot (game-player-inventory player)
@@ -174,7 +179,12 @@ player is in creative mode.  Returns T if a block was placed."
   (let ((block-id (get-block x y z)))
     (when (/= block-id +air+)
       (break-block x y z)
-      (unless (game-player-creative player)
+      (unless (or (game-player-creative player)
+                  ;; Stone-like blocks need a pickaxe in hand to
+                  ;; drop anything; bare hands just break them.
+                  (and (member block-id (list +stone+ +deep-stone+ +brick+))
+                       (not (pickaxe-p
+                             (item-stack-item (selected-stack player))))))
         (inventory-add (game-player-inventory player)
                        (block-drop block-id)))
       block-id)))

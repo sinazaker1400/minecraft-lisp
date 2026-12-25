@@ -605,6 +605,66 @@
 (check "default save path is per-seed"
        (string= (default-save-path "42") "saves/seed-42.lisp"))
 
+;;; Crafting: recipes, tools, alchemy, food.
+(reset-world 42)
+(let ((player (make-game-player)))
+  (inventory-add (game-player-inventory player) +wood+ 2)
+  (let ((planks (find "Planks" (all-recipes)
+                      :key #'recipe-name :test #'string=)))
+    (check "crafting planks consumes wood"
+           (and (craft player planks)
+                (= (inventory-count (game-player-inventory player)
+                                    +wood+) 1)
+                (= (inventory-count (game-player-inventory player)
+                                    +plank+) 4))))
+  (let ((pickaxe (find "Wooden pickaxe" (all-recipes)
+                       :key #'recipe-name :test #'string=)))
+    (check "cannot craft without ingredients"
+           (not (craft player pickaxe)))
+    (inventory-add (game-player-inventory player) +stick+ 2)
+    (check "crafting a pickaxe"
+           (and (craft player pickaxe)
+                (= (inventory-count (game-player-inventory player)
+                                    +wooden-pickaxe+) 1))))
+  ;; Stone needs a pickaxe in hand to drop.
+  (set-block 0 100 0 +stone+)
+  (setf (game-player-selected-slot player) 0)
+  (clear-slot (aref (game-player-inventory player) 0))
+  (player-break-block player 0 100 0)
+  (check "bare hands get no stone drop"
+         (zerop (inventory-count (game-player-inventory player) +stone+)))
+  (set-block 0 100 0 +stone+)
+  (setf (item-stack-item (aref (game-player-inventory player) 0))
+        +wooden-pickaxe+
+        (item-stack-count (aref (game-player-inventory player) 0)) 1)
+  (player-break-block player 0 100 0)
+  (check "pickaxe collects stone"
+         (= (inventory-count (game-player-inventory player) +stone+) 1))
+  (check "tools cannot be placed"
+         (not (player-place-selected player 0 100 0)))
+  (check "sword out-damages fist"
+         (> (item-attack-damage +stone-sword+)
+            (item-attack-damage +air+)))
+  (setf (game-player-health player) 10.0d0
+        (item-stack-item (aref (game-player-inventory player) 0)) +plant+
+        (item-stack-count (aref (game-player-inventory player) 0)) 2)
+  (check "eating a plant heals"
+         (and (eat-selected player)
+              (= (game-player-health player) 14.0d0))))
+(check "alchemy recipe is seed-determined and differs by seed"
+       (let ((a (progn (reset-world 42) (alchemy-recipe)))
+             (b (progn (reset-world 42) (alchemy-recipe)))
+             (c (progn (reset-world 7) (alchemy-recipe))))
+         (and (equal (recipe-ingredients a) (recipe-ingredients b))
+              (= (recipe-result a) (recipe-result b))
+              (or (not (equal (recipe-ingredients a)
+                              (recipe-ingredients c)))
+                  (/= (recipe-result a) (recipe-result c))))))
+(check "torch emits light and is not solid"
+       (and (= (block-emission +torch+) 13)
+            (not (solid-block-p +torch+))
+            (placeable-item-p +torch+)))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))

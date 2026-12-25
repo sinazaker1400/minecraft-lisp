@@ -34,6 +34,7 @@
 (defconstant +tile-brick+ 15)
 (defconstant +tile-glass+ 16)
 (defconstant +tile-glow+ 17)
+(defconstant +tile-torch+ 18)
 
 (defun block-tile (block-id face)
   "Atlas tile for BLOCK-ID on FACE (0..5, 4 = top, 5 = bottom)."
@@ -56,6 +57,7 @@
     (#.+brick+ +tile-brick+)
     (#.+glass+ +tile-glass+)
     (#.+glow+ +tile-glow+)
+    (#.+torch+ +tile-torch+)
     (otherwise +tile-stone+)))
 
 (defun tile-base-block (tile)
@@ -76,6 +78,7 @@
     (#.+tile-brick+ +brick+)
     (#.+tile-glass+ +glass+)
     (#.+tile-glow+ +glow+)
+    (#.+tile-torch+ +torch+)
     (otherwise +stone+)))
 
 (defun tile-noise (tile px py)
@@ -178,6 +181,13 @@
                          ((< (abs (- px py 4)) 2) 150) ; shine streak
                          (t 70))
              brightness 1.05d0))
+      (#.+tile-torch+
+       ;; Flame on top, wooden handle below, dark around.
+       (cond ((and (<= 5 px 10) (<= py 5))
+              (setf brightness (+ 1.1d0 (* 0.4d0 noise))))
+             ((and (<= 7 px 8) (> py 5))
+              (setf block +wood+ brightness 0.9d0))
+             (t (setf brightness 0.12d0))))
       (#.+tile-glow+
        ;; Crystal facets with bright cores.
        (setf brightness (+ 0.95d0

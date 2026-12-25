@@ -62,7 +62,8 @@ seed — its tree species, and where the nearest structure stands.
 | F | Toggle flying vs. gravity |
 | T | Skip to sunrise |
 | 1–9 / mouse wheel | Select hotbar slot |
-| E | Inventory screen (click to move stacks, right-click splits) |
+| E | Inventory + crafting (click stacks to move, click a recipe to craft) |
+| R | Eat selected plant (+4 health) |
 | C | Creative mode (full palette, placing does not consume) |
 | Left click | Break block and collect its drop / hit mob |
 | Right click | Place selected block (consumes one) |
@@ -90,6 +91,9 @@ Two ASDF systems in `minecraft.asd`:
   `persistence.lisp` (saves store only the diff: block edits, player,
   inventory, time of day; autosave every 30s and on quit to
   `saves/seed-<seed>.lisp`, loaded automatically on start),
+  `crafting.lisp` (planks, sticks, pickaxes, swords, torches, bricks,
+  glass; stone needs a pickaxe to drop; each seed invents one alchemy
+  transmutation),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -115,11 +119,11 @@ species with wander/flock/flee/chase behaviour and combat, seeded
 structures (surface, sky and underground), seed-invented trees,
 sky/block lighting with ambient occlusion and a day/night cycle
 (sun, moon, dusk colours, blob shadows), inventory + hotbar HUD
-with hearts and crosshair, procedural seed-painted textures, world persistence,
+with hearts and crosshair, procedural seed-painted textures, world persistence, crafting and tools,
 flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: crafting, sound, and more biomes
+Next: sound and more biomes
 (player edits currently live only in loaded chunks).
 
 ## License

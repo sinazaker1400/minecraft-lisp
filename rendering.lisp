@@ -448,7 +448,14 @@ night, warmed toward orange near sunrise and sunset."
 
 (defun draw-item-icon (item cx cy size)
   "Mini isometric cube in the block's seed-palette colour."
-  (multiple-value-bind (r g b) (get-block-color item)
+  (multiple-value-bind (r g b)
+      (case item
+        (#.+stick+ (values 0.55d0 0.38d0 0.20d0))
+        ((#.+wooden-pickaxe+ #.+wooden-sword+)
+         (values 0.72d0 0.52d0 0.28d0))
+        ((#.+stone-pickaxe+ #.+stone-sword+)
+         (values 0.62d0 0.64d0 0.68d0))
+        (otherwise (get-block-color item)))
     (let ((w (* size 0.5d0)) (h (* size 0.28d0)) (d (* size 0.5d0)))
       ;; Top face.
       (gl:color r g b)
@@ -513,6 +520,44 @@ night, warmed toward orange near sunrise and sunset."
                     (draw-quad (+ x (* col 3)) (+ y (* row 3)) 3 3
                                0.25d0 0.08d0 0.10d0 0.8d0))))))))))
 
+(defparameter *recipe-row-height* 40)
+
+(defun recipe-list-origin ()
+  "Top-left pixel of the crafting list beside the inventory grid."
+  (multiple-value-bind (ox oy) (inventory-origin)
+    (values (+ ox (* 9 (+ *slot-size* *slot-gap*)) 28) oy)))
+
+(defun recipe-at-point (mx my)
+  "Recipe under pixel MX, MY in the inventory screen, or NIL."
+  (multiple-value-bind (ox oy) (recipe-list-origin)
+    (loop for recipe in (all-recipes)
+          for i from 0
+          for y = (+ oy (* i *recipe-row-height*))
+          when (and (<= ox mx (+ ox 230))
+                    (<= y my (+ y *recipe-row-height* -4)))
+            do (return recipe))))
+
+(defun draw-recipes (player)
+  (multiple-value-bind (ox oy) (recipe-list-origin)
+    (loop for recipe in (all-recipes)
+          for i from 0
+          for y = (+ oy (* i *recipe-row-height*))
+          for craftable = (can-craft-p player recipe)
+          do (draw-quad ox y 230 (- *recipe-row-height* 4)
+                        0.10d0 0.10d0 0.13d0 (if craftable 0.9d0 0.45d0))
+             ;; Ingredient icons, arrow, result icon.
+             (loop for (item . count) in (recipe-ingredients recipe)
+                   for j from 0
+                   do (draw-item-icon item (+ ox 22 (* j 44)) (+ y 18) 26)
+                      (when (> count 1)
+                        (draw-number count (+ ox 38 (* j 44)) (+ y 24) 2)))
+             (draw-quad (+ ox 118) (+ y 16) 22 4
+                        1.0d0 1.0d0 1.0d0 (if craftable 0.9d0 0.35d0))
+             (draw-item-icon (recipe-result recipe) (+ ox 168) (+ y 18) 30)
+             (when (> (recipe-result-count recipe) 1)
+               (draw-number (recipe-result-count recipe)
+                            (+ ox 188) (+ y 26) 2)))))
+
 (defun render-hud (player)
   (gl:matrix-mode :projection)
   (gl:push-matrix)
@@ -537,9 +582,10 @@ night, warmed toward orange near sunrise and sunset."
                    0.0d0 0.0d0 0.0d0 0.45d0)
         (multiple-value-bind (ox oy) (inventory-origin)
           (draw-quad (- ox 14) (- oy 14)
-                     (+ (* 9 (+ *slot-size* *slot-gap*)) 24)
+                     (+ (* 9 (+ *slot-size* *slot-gap*)) 24 258)
                      (+ (* 4 (+ *slot-size* *slot-gap*)) 18 24)
                      0.16d0 0.16d0 0.19d0 0.92d0))
+        (draw-recipes player)
         (dotimes (i +inventory-size+)
           (multiple-value-bind (x y) (slot-position i)
             (draw-slot player i x y)))

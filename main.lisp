@@ -50,6 +50,10 @@
          (set-inventory-open nil)
          (setf *running* nil)))
     (:scancode-e (set-inventory-open (not *inventory-open*)))
+    (:scancode-r
+     (when (eat-selected *game-player*)
+       (format t "~&You eat a plant. Health ~,1F.~%"
+               (game-player-health *game-player*))))
     (:scancode-c
      (setf (game-player-creative *game-player*)
            (not (game-player-creative *game-player*)))
@@ -81,10 +85,14 @@
 
 (defun on-mouse-button (button)
   (when *inventory-open*
-    (let ((index (slot-at-point *mouse-x* *mouse-y*)))
-      (when index
-        (inventory-click-slot (game-player-inventory *game-player*)
-                              index *cursor-stack* button)))
+    (let ((index (slot-at-point *mouse-x* *mouse-y*))
+          (recipe (recipe-at-point *mouse-x* *mouse-y*)))
+      (cond (index
+             (inventory-click-slot (game-player-inventory *game-player*)
+                                   index *cursor-stack* button))
+            (recipe
+             (when (craft *game-player* recipe)
+               (format t "~&Crafted ~A.~%" (recipe-name recipe))))))
     (return-from on-mouse-button))
   (multiple-value-bind (x y z nx ny nz block-dist)
       (raycast-from-player *game-player* 8.0d0)
@@ -94,7 +102,7 @@
          (cond ((and mob (or (null x) (< mob-dist block-dist)))
                 (multiple-value-bind (dx dy dz) (player-forward *game-player*)
                   (declare (ignore dy))
-                  (when (eq (damage-mob mob 4.0d0 dx dz) :dead)
+                  (when (eq (damage-mob mob (item-attack-damage (item-stack-item (selected-stack *game-player*))) dx dz) :dead)
                     ;; A kill drops a snack or a glow fruit.
                     (unless (game-player-creative *game-player*)
                       (inventory-add
@@ -188,6 +196,7 @@ come back.  The world autosaves every 30 seconds and on quit.
   (format t "~&Species in this world:~%")
   (print-species)
   (print-tree-species)
+  (print-alchemy-recipe)
   (multiple-value-bind (s dist) (nearest-structure 8 8)
     (when s
       (format t "~&Nearest structure: a ~A at (~D, ~D, ~D), ~,0F blocks ~
@@ -196,7 +205,8 @@ come back.  The world autosaves every 30 seconds and on quit.
               (structure-z s) dist)))
   (format t "~&WASD move, mouse look, Space up/jump, Shift down, ~
              F toggle fly/gravity, T sunrise, 1-9/wheel select slot, ~
-             E inventory, C creative, left click break/collect, ~
+             E inventory+crafting, C creative, R eat plant, ~
+             left click break/collect, ~
              right click place, Esc quit.~%")
   (sdl2:with-init (:video)
     (unwind-protect

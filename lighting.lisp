@@ -44,6 +44,7 @@ level crossed a step and chunk meshes should be rebuilt."
   "How much light a block absorbs when light enters it.  15 = opaque."
   (cond ((= block-id +air+) 0)
         ((= block-id +plant+) 0)
+        ((= block-id +torch+) 0)
         ((= block-id +glass+) 1)
         ((= block-id +ice+) 1)
         ((= block-id +leaves+) 2)
@@ -53,6 +54,7 @@ level crossed a step and chunk meshes should be rebuilt."
 (defun block-emission (block-id)
   "Light emitted by a block, 0-15."
   (cond ((= block-id +glow+) 14)
+        ((= block-id +torch+) 13)
         ((= block-id +lava+) 12)
         (t 0)))
 

@@ -19,7 +19,7 @@
    #:+chunk-size+
    #:+air+ #:+grass+ #:+dirt+ #:+stone+ #:+sand+ #:+water+ #:+wood+
    #:+leaves+ #:+snow+ #:+lava+ #:+deep-stone+ #:+ice+ #:+plant+
-   #:+plank+ #:+brick+ #:+glass+ #:+glow+
+   #:+plank+ #:+brick+ #:+glass+ #:+glow+ #:+torch+
    #:*world* #:*world-seed* #:*genome* #:*chunk-radius*
    #:reset-world
    #:chunk #:make-chunk #:chunk-x #:chunk-y #:chunk-z #:chunk-blocks
@@ -61,6 +61,12 @@
    #:+tile-size+ #:block-tile #:tile-pixel #:make-texture-atlas #:tile-uv
    ;; Persistence
    #:save-world #:load-world #:default-save-path #:edit-count
+   ;; Crafting
+   #:+stick+ #:+wooden-pickaxe+ #:+wooden-sword+ #:+stone-pickaxe+
+   #:+stone-sword+ #:item-name #:placeable-item-p #:pickaxe-p
+   #:item-attack-damage #:recipe #:recipe-ingredients #:recipe-result
+   #:recipe-result-count #:recipe-name #:all-recipes #:alchemy-recipe
+   #:print-alchemy-recipe #:can-craft-p #:craft #:eat-selected
    #:*world-edits* #:*genome-overrides*
    ;; Player / interaction
    #:game-player #:make-game-player

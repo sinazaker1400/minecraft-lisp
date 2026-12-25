@@ -29,10 +29,11 @@
 (defconstant +brick+ 14)
 (defconstant +glass+ 15)
 (defconstant +glow+ 16)
+(defconstant +torch+ 17)
 
 (defparameter *block-names*
   #(:air :grass :dirt :stone :sand :water :wood :leaves :snow :lava
-    :deep-stone :ice :plant :plank :brick :glass :glow))
+    :deep-stone :ice :plant :plank :brick :glass :glow :torch))
 
 (defun block-name (block-id)
   (if (<= 0 block-id (1- (length *block-names*)))
@@ -41,7 +42,7 @@
 
 (defun solid-block-p (block-id)
   "True if the block collides and hides neighbouring faces."
-  (not (member block-id (list +air+ +water+ +lava+ +plant+))))
+  (not (member block-id (list +air+ +water+ +lava+ +plant+ +torch+))))
 
 ;;;; Player.  Position is the feet; the eye is 1.62 above it.
 ;;;; ROT-X is pitch (positive looks up), ROT-Y is yaw (0 looks along -Z).
@@ -237,7 +238,8 @@ they are recorded and re-applied when a chunk regenerates."
     (32.0d0 0.45d0 0.62d0)  ; plank
     (8.0d0 0.55d0 0.52d0)   ; brick
     (195.0d0 0.25d0 0.92d0) ; glass
-    (45.0d0 0.90d0 1.0d0))  ; glow
+    (45.0d0 0.90d0 1.0d0)   ; glow
+    (38.0d0 0.85d0 0.95d0)) ; torch
   )
 
 (defun hsv->rgb (h s v)
