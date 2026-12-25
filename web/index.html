@@ -9,23 +9,25 @@
   html,body{margin:0;height:100%;overflow:hidden;background:#79a6ff;font-family:Tahoma,Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
   #cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-size:22px;text-shadow:0 0 3px #000;pointer-events:none;z-index:5}
+  #toast{position:fixed;bottom:104px;left:50%;transform:translateX(-50%);color:#fff;font-size:16px;
+       text-shadow:0 1px 4px #000;z-index:8;pointer-events:none;opacity:0;transition:opacity .25s}
   #hud{position:fixed;top:8px;right:10px;color:#fff;text-shadow:0 1px 3px #000;font-size:13px;z-index:6;pointer-events:none;line-height:1.7}
-  #hotbar{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:3px;z-index:6;direction:ltr}
-  .slot{width:40px;height:40px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.35);border-radius:6px;position:relative;color:#fff;font-size:11px}
+  #hotbar{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;max-width:96vw;gap:3px;z-index:6;direction:ltr}
+  .slot{width:38px;height:38px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.35);border-radius:6px;position:relative;color:#fff;font-size:11px}
   .slot.sel{border-color:#fff;background:rgba(255,255,255,.25)}
   .slot canvas{width:100%;height:100%;image-rendering:pixelated;border-radius:4px}
   .slot b{position:absolute;bottom:0;right:3px;text-shadow:0 1px 2px #000}
-  .btn{position:fixed;z-index:7;width:62px;height:62px;border-radius:50%;border:2px solid rgba(255,255,255,.5);
+  .btn{position:fixed;z-index:7;width:72px;height:72px;border-radius:50%;border:2px solid rgba(255,255,255,.5);
        background:rgba(0,0,0,.35);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center}
   .btn:active{background:rgba(255,255,255,.35)}
-  #btnBreak{left:14px;bottom:120px}
-  #btnPlace{left:88px;bottom:74px}
-  #btnJump{right:14px;bottom:120px}
-  #btnDown{right:88px;bottom:74px}
-  #btnFly{right:14px;bottom:196px;width:52px;height:52px;font-size:13px}
-  #joy{position:fixed;right:22px;bottom:64px;width:120px;height:120px;border-radius:50%;z-index:6;
+  #btnBreak{left:12px;bottom:150px}
+  #btnPlace{left:96px;bottom:92px}
+  #btnJump{right:12px;bottom:150px}
+  #btnDown{right:96px;bottom:92px}
+  #btnFly{right:12px;bottom:234px;width:60px;height:60px;font-size:13px}
+  #joy{position:fixed;right:16px;bottom:56px;width:148px;height:148px;border-radius:50%;z-index:6;
        background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);display:none}
-  #stick{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.45)}
+  #stick{position:absolute;left:44px;top:44px;width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.45)}
   /* joystick on the right for RTL comfort; look-drag on the left half */
   #menu{position:fixed;inset:0;z-index:20;background:linear-gradient(#5b8def,#9fc5ff 60%,#7a5a36);
         display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:20px}
@@ -42,7 +44,7 @@
 <body>
 <canvas id="gl"></canvas>
 <div id="cross">+</div>
-<div id="hud"></div>
+<div id="hud"></div><div id="toast"></div>
 <div id="hotbar"></div>
 <div id="joy"><div id="stick"></div></div>
 <button class="btn" id="btnBreak" title="شکستن">⛏</button>
@@ -365,16 +367,23 @@ function ensureChunks(px,py,pz,budget){
 /* matrices */
 function perspective(fov,asp,n,f){const t=1/Math.tan(fov/2),m=new Float32Array(16);
   m[0]=t/asp;m[5]=t;m[10]=(f+n)/(n-f);m[11]=-1;m[14]=2*f*n/(n-f);return m}
+function forwardVec(yaw,pitch){
+  const cp=Math.cos(pitch);
+  return[-Math.sin(yaw)*cp,Math.sin(pitch),-Math.cos(yaw)*cp];
+}
 function viewMatrix(px,py,pz,yaw,pitch){
-  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  // R = Rx(pitch) * Ry(yaw), then translate by -eye; column-major
+  // Rows are right / up / -forward, matching forwardVec exactly so the
+  // crosshair, movement and raycast all agree.  Column-major storage.
+  const f=forwardVec(yaw,pitch);
+  const r=[Math.cos(yaw),0,-Math.sin(yaw)];
+  const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
   const m=new Float32Array(16);
-  m[0]=cy;m[1]=sp*sy;m[2]=-cp*sy;
-  m[4]=0;m[5]=cp;m[6]=sp;
-  m[8]=sy;m[9]=-sp*cy;m[10]=cp*cy;
-  m[12]=-(m[0]*px+m[4]*py+m[8]*pz);
-  m[13]=-(m[1]*px+m[5]*py+m[9]*pz);
-  m[14]=-(m[2]*px+m[6]*py+m[10]*pz);
+  m[0]=r[0];m[4]=r[1];m[8]=r[2];
+  m[1]=u[0];m[5]=u[1];m[9]=u[2];
+  m[2]=-f[0];m[6]=-f[1];m[10]=-f[2];
+  m[12]=-(r[0]*px+r[1]*py+r[2]*pz);
+  m[13]=-(u[0]*px+u[1]*py+u[2]*pz);
+  m[14]=(f[0]*px+f[1]*py+f[2]*pz);
   m[15]=1;return m;
 }
 function mul(a,b){const o=new Float32Array(16);
@@ -383,7 +392,7 @@ function mul(a,b){const o=new Float32Array(16);
 /* ============ Player / game state ============ */
 const player={x:8.5,y:30,z:8.5,yaw:0,pitch:-0.15,vy:0,fly:true,health:20,sel:0};
 let inventory=[],mobs=[],timeOfDay=0.06,weather="clear",weatherI=0,weatherTimer=50,playing=false,seedStr="42";
-const HOTBAR=[DIRT,WOOD,STONE,PLANK,GLOW,TORCH,BRICK,GLASS,SAND];
+const HOTBAR=[DIRT,WOOD,STONE,PLANK,GLOW,TORCH,BRICK,GLASS,PLANT];
 function resetInventory(){inventory=HOTBAR.map((b,i)=>({b,n:[32,16,16,8,4,4,0,0,0][i]}))}
 function spawnMobs(){
   mobs=[];
@@ -408,8 +417,7 @@ function moveAxis(axis,amount){
   if(collides(player.x,player.y,player.z)){player[axis]=old;if(axis==="y")player.vy=0}
 }
 function raycast(maxDist){
-  const cp=Math.cos(player.pitch),sp=Math.sin(player.pitch);
-  const dx=-Math.sin(player.yaw)*cp,dy=sp,dz=-Math.cos(player.yaw)*cp;
+  const[dx,dy,dz]=forwardVec(player.yaw,player.pitch);
   let x=player.x,y=player.y+1.62,z=player.z;
   let bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z);
   const stepX=dx>0?1:-1,stepY=dy>0?1:-1,stepZ=dz>0?1:-1;
@@ -422,15 +430,14 @@ function raycast(maxDist){
     else{bz+=stepZ;t=tmZ;tmZ+=tdZ;nx=0;ny=0;nz=-stepZ}
     if(t>maxDist)return null;
     const b=getBlock(bx,by,bz);
-    if(b!==AIR&&b!==WATER)return{x:bx,y:by,z:bz,nx,ny,nz,b,dist:t};
+    if(SOLID.has(b))return{x:bx,y:by,z:bz,nx,ny,nz,b,dist:t};
   }
   return null;
 }
 const DROP={1:DIRT,7:PLANT};
 function breakBlock(){
   // hit a mob first if close in front
-  const cp=Math.cos(player.pitch);
-  const fx=-Math.sin(player.yaw)*cp,fy=Math.sin(player.pitch),fz=-Math.cos(player.yaw)*cp;
+  const[fx,fy,fz]=forwardVec(player.yaw,player.pitch);
   for(const m of mobs){
     const dx=m.x-player.x,dy=(m.y+0.6)-(player.y+1.62),dz=m.z-player.z;
     const d=Math.hypot(dx,dy,dz);
@@ -442,18 +449,31 @@ function breakBlock(){
       return;
     }
   }
-  const hit=raycast(8);if(!hit)return;
+  const hit=raycast(10);if(!hit){toast('بلوکی در دسترس نیست');return}
   setBlock(hit.x,hit.y,hit.z,AIR);beep(140,0.09,"sawtooth",0.05);
   const drop=DROP[hit.b]!==undefined?DROP[hit.b]:hit.b;
   if(drop!==AIR&&drop!==WATER&&drop!==LAVA)addItem(drop,1);
 }
+const BLOCK_FA={1:'چمن',2:'خاک',3:'سنگ',4:'ماسه',5:'آب',6:'چوب',7:'برگ',8:'برف',9:'گدازه',
+  10:'سنگ عمیق',11:'یخ',12:'گیاه',13:'تخته',14:'آجر',15:'شیشه',16:'بلوک نورانی',17:'مشعل'};
+let toastTimer=null;
+function toast(msg){
+  const el=document.getElementById('toast');el.textContent=msg;el.style.opacity=1;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.opacity=0,1400);
+}
 function addItem(b,n){
-  const slot=inventory.find(s=>s.b===b);
-  if(slot)slot.n+=n; else{const empty=inventory.find(s=>s.n===0);if(empty){empty.b=b;empty.n=n}}
-  renderHotbar();
+  let slot=inventory.find(s=>s.b===b&&s.n>0)||inventory.find(s=>s.b===b);
+  if(slot){slot.n+=n}
+  else{
+    const empty=inventory.find(s=>s.n===0);
+    if(empty){empty.b=b;empty.n=n}
+    else if(inventory.length<18){inventory.push({b,n})}
+    else{inventory[player.sel]={b,n}} // last resort: never silently lose it
+  }
+  renderHotbar();toast('+'+n+' '+(BLOCK_FA[b]||'بلوک'));saveSoon();
 }
 function placeBlock(){
-  const hit=raycast(8);if(!hit)return;
+  const hit=raycast(10);if(!hit)return;
   const slot=inventory[player.sel];
   if(!slot||slot.n<=0)return;
   const x=hit.x+hit.nx,y=hit.y+hit.ny,z=hit.z+hit.nz;
@@ -522,7 +542,12 @@ function bindBtn(id,on,off){
   el.addEventListener("mousedown",e=>{e.preventDefault();on()});
   el.addEventListener("mouseup",()=>off&&off());
 }
-bindBtn("btnBreak",breakBlock);bindBtn("btnPlace",placeBlock);
+let repeatTimer=null;
+function holdRepeat(fn){fn();clearInterval(repeatTimer);
+  repeatTimer=setInterval(fn,280)}
+function stopRepeat(){clearInterval(repeatTimer)}
+bindBtn("btnBreak",()=>holdRepeat(breakBlock),stopRepeat);
+bindBtn("btnPlace",()=>holdRepeat(placeBlock),stopRepeat);
 bindBtn("btnJump",()=>btnState.jump=true,()=>btnState.jump=false);
 bindBtn("btnDown",()=>btnState.down=true,()=>btnState.down=false);
 bindBtn("btnFly",()=>{player.fly=!player.fly;player.vy=0;
@@ -541,13 +566,13 @@ canvas.addEventListener("touchmove",e=>{
   for(const t of e.changedTouches){
     if(t.identifier===joyId){
       const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
-      let dx=(t.clientX-cx)/45,dy=(t.clientY-cy)/45;
+      let dx=(t.clientX-cx)/52,dy=(t.clientY-cy)/52;
       const len=Math.hypot(dx,dy);if(len>1){dx/=len;dy/=len}
       joyVec={x:dx,y:dy};
-      stick.style.left=(35+dx*32)+"px";stick.style.top=(35+dy*32)+"px";
+      stick.style.left=(44+dx*40)+"px";stick.style.top=(44+dy*40)+"px";
     }else if(t.identifier===lookId&&lookLast){
-      player.yaw-=(t.clientX-lookLast.x)*0.005;
-      player.pitch-=(t.clientY-lookLast.y)*0.005;
+      player.yaw-=(t.clientX-lookLast.x)*0.0038;
+      player.pitch-=(t.clientY-lookLast.y)*0.0038;
       player.pitch=Math.max(-1.5,Math.min(1.5,player.pitch));
       lookLast={x:t.clientX,y:t.clientY};
     }
@@ -556,7 +581,7 @@ canvas.addEventListener("touchmove",e=>{
 },{passive:false});
 function touchEnd(e){
   for(const t of e.changedTouches){
-    if(t.identifier===joyId){joyId=null;joyVec={x:0,y:0};stick.style.left="35px";stick.style.top="35px"}
+    if(t.identifier===joyId){joyId=null;joyVec={x:0,y:0};stick.style.left="44px";stick.style.top="44px"}
     if(t.identifier===lookId){lookId=null;lookLast=null}
   }
 }
@@ -609,7 +634,7 @@ function frame(t){
   const sp=genome.speed*(player.fly?1.8:1);
   const sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);
   moveAxis("x",(mx*cos+mz*sin)*sp*dt);
-  moveAxis("z",(mx*sin+mz*cos)*sp*dt);
+  moveAxis("z",(-mx*sin+mz*cos)*sp*dt);
   if(player.fly){
     if(btnState.jump||keys.Space)moveAxis("y",sp*0.9*dt);
     if(btnState.down||keys.ShiftLeft)moveAxis("y",-sp*0.9*dt);
