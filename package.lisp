@@ -50,13 +50,21 @@
    #:*time-of-day* #:daylight-brightness #:advance-time #:sun-direction
    #:block-opacity #:block-emission #:get-light #:compute-chunk-lighting
    #:light-brightness #:vertex-ao #:ao-brightness
+   ;; Inventory / hotbar
+   #:+inventory-size+ #:+hotbar-size+ #:+max-stack+
+   #:item-stack #:item-stack-item #:item-stack-count #:slot-empty-p
+   #:make-inventory #:inventory-slot #:inventory-add #:inventory-count
+   #:inventory-take-from-slot #:inventory-click-slot #:block-drop
+   #:give-starting-kit #:fill-creative-hotbar #:selected-stack
+   #:player-place-selected #:player-break-block
    ;; Player / interaction
    #:game-player #:make-game-player
    #:game-player-x #:game-player-y #:game-player-z
    #:game-player-rot-x #:game-player-rot-y
    #:game-player-vel-x #:game-player-vel-y #:game-player-vel-z
    #:game-player-on-ground #:game-player-flying #:game-player-health
-   #:game-player-selected-block
+   #:game-player-selected-block #:game-player-inventory
+   #:game-player-selected-slot #:game-player-creative
    #:player-eye-position #:player-forward
    #:break-block #:place-block #:raycast-from-player
    #:collides-at-p #:update-player-physics

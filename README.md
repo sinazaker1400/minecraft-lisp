@@ -61,9 +61,11 @@ seed — its tree species, and where the nearest structure stands.
 | Shift | Fly down |
 | F | Toggle flying vs. gravity |
 | T | Skip to sunrise |
-| 1–8 | Select block to place |
-| Left click | Break block / hit mob |
-| Right click | Place block |
+| 1–9 / mouse wheel | Select hotbar slot |
+| E | Inventory screen (click to move stacks, right-click splits) |
+| C | Creative mode (full palette, placing does not consume) |
+| Left click | Break block and collect its drop / hit mob |
+| Right click | Place selected block (consumes one) |
 | Esc | Quit |
 
 ## Architecture
@@ -81,6 +83,7 @@ Two ASDF systems in `minecraft.asd`:
   `trees.lisp` (seed-invented tree species, biome-aware placement),
   `lighting.lisp` (sky/block light flood fill, ambient occlusion, day
   cycle — day length and night brightness are genome laws),
+  `inventory.lisp` (36 slots, stacking, drops, creative palette),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -105,10 +108,11 @@ palette, patterns, flora, sky islands, physics), seed-invented mob
 species with wander/flock/flee/chase behaviour and combat, seeded
 structures (surface, sky and underground), seed-invented trees,
 sky/block lighting with ambient occlusion and a day/night cycle
-(sun, moon, dusk colours, blob shadows), flying + gravity with
+(sun, moon, dusk colours, blob shadows), inventory + hotbar HUD
+with hearts and crosshair, flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: textures, inventory, and world persistence
+Next: textures and world persistence
 (player edits currently live only in loaded chunks).
 
 ## License

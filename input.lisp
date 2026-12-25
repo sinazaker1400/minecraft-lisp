@@ -54,3 +54,11 @@
                            (key-down-p :scancode-space)
                            (or (key-down-p :scancode-lshift)
                                (key-down-p :scancode-rshift)))))
+
+;;;; Inventory screen state, shared between main (events) and rendering.
+
+(defparameter *inventory-open* nil)
+(defparameter *mouse-x* 0)
+(defparameter *mouse-y* 0)
+(defparameter *cursor-stack* nil
+  "Item stack held on the mouse while the inventory screen is open.")

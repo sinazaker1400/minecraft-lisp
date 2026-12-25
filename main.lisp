@@ -8,9 +8,6 @@
 (defparameter *last-chunk-key* nil)
 (defparameter *mob-spawn-timer* 0.0d0)
 
-(defparameter *selectable-blocks*
-  (list +grass+ +dirt+ +stone+ +sand+ +wood+ +leaves+ +snow+ +deep-stone+)
-  "Blocks selectable with number keys 1-8.")
 
 (defun spawn-player ()
   (let ((x 8.5d0) (z 8.5d0))
@@ -32,10 +29,32 @@
     (setf *last-frame-ticks* now)
     (min (max dt 0.0d0) 0.05d0)))
 
+(defun set-inventory-open (open-p)
+  (setf *inventory-open* open-p)
+  (set-relative-mouse-mode (not open-p))
+  (unless open-p
+    ;; Whatever is on the cursor goes back into the backpack.
+    (when (and *cursor-stack* (not (slot-empty-p *cursor-stack*)))
+      (inventory-add (game-player-inventory *game-player*)
+                     (item-stack-item *cursor-stack*)
+                     (item-stack-count *cursor-stack*))
+      (clear-slot *cursor-stack*))))
+
 (defun on-key-down (scancode)
   (note-key scancode t)
   (case scancode
-    (:scancode-escape (setf *running* nil))
+    (:scancode-escape
+     (if *inventory-open*
+         (set-inventory-open nil)
+         (setf *running* nil)))
+    (:scancode-e (set-inventory-open (not *inventory-open*)))
+    (:scancode-c
+     (setf (game-player-creative *game-player*)
+           (not (game-player-creative *game-player*)))
+     (when (game-player-creative *game-player*)
+       (fill-creative-hotbar *game-player*))
+     (format t "~&Creative mode ~:[off~;on~].~%"
+             (game-player-creative *game-player*)))
     (:scancode-t
      (setf *time-of-day* 0.02d0)
      (maphash (lambda (key chunk)
@@ -53,14 +72,18 @@
     (otherwise
      (let ((index (position scancode
                             '(:scancode-1 :scancode-2 :scancode-3 :scancode-4
-                              :scancode-5 :scancode-6 :scancode-7 :scancode-8))))
+                              :scancode-5 :scancode-6 :scancode-7 :scancode-8
+                              :scancode-9))))
        (when index
-         (setf (game-player-selected-block *game-player*)
-               (nth index *selectable-blocks*))
-         (format t "~&Selected block: ~A~%"
-                 (block-name (game-player-selected-block *game-player*))))))))
+         (setf (game-player-selected-slot *game-player*) index))))))
 
 (defun on-mouse-button (button)
+  (when *inventory-open*
+    (let ((index (slot-at-point *mouse-x* *mouse-y*)))
+      (when index
+        (inventory-click-slot (game-player-inventory *game-player*)
+                              index *cursor-stack* button)))
+    (return-from on-mouse-button))
   (multiple-value-bind (x y z nx ny nz block-dist)
       (raycast-from-player *game-player* 8.0d0)
     (case button
@@ -69,15 +92,22 @@
          (cond ((and mob (or (null x) (< mob-dist block-dist)))
                 (multiple-value-bind (dx dy dz) (player-forward *game-player*)
                   (declare (ignore dy))
-                  (damage-mob mob 4.0d0 dx dz)))
-               (x (break-block x y z)))))
-      (3 ;; Right: place a block against the targeted face.
+                  (when (eq (damage-mob mob 4.0d0 dx dz) :dead)
+                    ;; A kill drops a snack or a glow fruit.
+                    (unless (game-player-creative *game-player*)
+                      (inventory-add
+                       (game-player-inventory *game-player*)
+                       (if (> (mob-species-pattern (mob-species mob)) 0.5d0)
+                           +glow+ +plant+))))))
+               (x (player-break-block *game-player* x y z)))))
+      (3 ;; Right: place the selected hotbar item against the face.
        (when x
-         (place-block (+ x nx) (+ y ny) (+ z nz)
-                      (game-player-selected-block *game-player*)))))))
+         (player-place-selected *game-player*
+                                (+ x nx) (+ y ny) (+ z nz)))))))
 
 (defun game-frame ()
-  (let ((dt (frame-dt)))
+  (let ((dt (if *inventory-open* 0.0d0 (frame-dt))))
+    (when *inventory-open* (frame-dt)) ; keep the clock from jumping
     (when (advance-time dt)
       ;; Daylight stepped: rebake chunk colours for the new sun level.
       (maphash (lambda (key chunk)
@@ -92,7 +122,14 @@
       (ensure-mobs-around *game-player*))
     (when (<= (game-player-health *game-player*) 0.0d0)
       (format t "~&You died! Respawning...~%")
-      (setf *game-player* (spawn-player))
+      (let ((old *game-player*))
+        (setf *game-player* (spawn-player)
+              (game-player-inventory *game-player*)
+              (game-player-inventory old)
+              (game-player-selected-slot *game-player*)
+              (game-player-selected-slot old)
+              (game-player-creative *game-player*)
+              (game-player-creative old)))
       (clear-mobs)
       (ensure-chunks-around *game-player*)
       (ensure-mobs-around *game-player*))
@@ -117,7 +154,9 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
   (apply #'reset-world seed genome-overrides)
   (setf *time-of-day* 0.06d0)
   (clear-mobs)
-  (setf *game-player* (spawn-player)
+  (setf *game-player* (give-starting-kit (spawn-player))
+        *inventory-open* nil
+        *cursor-stack* (make-item-stack)
         *running* t
         *pressed-keys* (make-hash-table :test 'eq)
         *last-chunk-key* nil)
@@ -132,8 +171,9 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
               (structure-kind s) (structure-x s) (structure-y s)
               (structure-z s) dist)))
   (format t "~&WASD move, mouse look, Space up/jump, Shift down, ~
-             F toggle fly/gravity, T sunrise, 1-8 select block, ~
-             left click break, right click place, Esc quit.~%")
+             F toggle fly/gravity, T sunrise, 1-9/wheel select slot, ~
+             E inventory, C creative, left click break/collect, ~
+             right click place, Esc quit.~%")
   (sdl2:with-init (:video)
     (unwind-protect
          (progn
@@ -149,10 +189,21 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
                          (on-key-down (sdl2:scancode keysym)))
                (:keyup (:keysym keysym)
                        (note-key (sdl2:scancode keysym) nil))
-               (:mousemotion (:xrel xrel :yrel yrel)
-                             (handle-mouse-motion *game-player* xrel yrel))
-               (:mousebuttondown (:button button)
+               (:mousemotion (:x x :y y :xrel xrel :yrel yrel)
+                             (setf *mouse-x* x *mouse-y* y)
+                             (unless *inventory-open*
+                               (handle-mouse-motion *game-player*
+                                                    xrel yrel)))
+               (:mousebuttondown (:button button :x x :y y)
+                                 (setf *mouse-x* x *mouse-y* y)
                                  (on-mouse-button button))
+               (:mousewheel (:y y)
+                            (unless *inventory-open*
+                              (setf (game-player-selected-slot *game-player*)
+                                    (mod (- (game-player-selected-slot
+                                             *game-player*)
+                                            (signum y))
+                                         +hotbar-size+))))
                (:windowevent (:event event :data1 data1 :data2 data2)
                              ;; SDL_WINDOWEVENT_RESIZED=5, SIZE_CHANGED=6
                              (when (member event '(5 6))

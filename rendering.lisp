@@ -344,4 +344,190 @@ night, warmed toward orange near sunrise and sunset."
                         eye-x eye-y eye-z)
     (render-mobs eye-x eye-y eye-z)
     (gl:with-primitives :lines
-      (draw-block-outline player eye-x eye-y eye-z))))
+      (draw-block-outline player eye-x eye-y eye-z)))
+  (render-hud player))
+
+;;;; HUD: crosshair, hearts, hotbar, and the inventory screen (E).
+;;;; Drawn in a 2D orthographic pass over the 3D scene.  Slot geometry
+;;;; lives here so main.lisp can hit-test clicks with the same numbers.
+
+(defparameter *slot-size* 52)
+(defparameter *slot-gap* 4)
+
+(defun hotbar-origin ()
+  "Top-left pixel of the hotbar."
+  (values (floor (- *window-width*
+                    (* +hotbar-size+ (+ *slot-size* *slot-gap*)))
+                 2)
+          (- *window-height* *slot-size* 14)))
+
+(defun inventory-origin ()
+  "Top-left pixel of the inventory grid (backpack rows, then hotbar)."
+  (values (floor (- *window-width*
+                    (* +hotbar-size+ (+ *slot-size* *slot-gap*)))
+                 2)
+          (floor (- *window-height*
+                    (+ (* 4 (+ *slot-size* *slot-gap*)) 18))
+                 2)))
+
+(defun slot-position (index)
+  "Top-left pixel of inventory slot INDEX in the inventory screen."
+  (multiple-value-bind (ox oy) (inventory-origin)
+    (let ((step (+ *slot-size* *slot-gap*)))
+      (if (< index +hotbar-size+)
+          (values (+ ox (* index step))
+                  (+ oy (* 3 step) 18))
+          (let ((backpack (- index +hotbar-size+)))
+            (values (+ ox (* (mod backpack 9) step))
+                    (+ oy (* (floor backpack 9) step))))))))
+
+(defun slot-at-point (mx my)
+  "Inventory slot index under pixel MX, MY, or NIL."
+  (dotimes (i +inventory-size+)
+    (multiple-value-bind (x y) (slot-position i)
+      (when (and (<= x mx (+ x *slot-size*))
+                 (<= y my (+ y *slot-size*)))
+        (return i)))))
+
+(defun draw-quad (x y w h r g b &optional (a 1.0d0))
+  (gl:color r g b a)
+  (gl:with-primitives :quads
+    (gl:vertex x y 0) (gl:vertex (+ x w) y 0)
+    (gl:vertex (+ x w) (+ y h) 0) (gl:vertex x (+ y h) 0)))
+
+(defparameter *digit-font*
+  #("111101101101111" "010110010010111" "111001111100111"
+    "111001111001111" "101101111001001" "111100111001111"
+    "111100111101111" "111001010010010" "111101111101111"
+    "111101111001111")
+  "3x5 pixel digits, row-major.")
+
+(defun draw-number (n x y scale)
+  "Draw integer N with its top-right corner at X, Y."
+  (let* ((text (format nil "~D" n))
+         (digit-w (* 4 scale))
+         (start-x (- x (* (length text) digit-w))))
+    (loop for ch across text
+          for i from 0
+          for glyph = (aref *digit-font* (digit-char-p ch))
+          do (dotimes (row 5)
+               (dotimes (col 3)
+                 (when (char= (char glyph (+ (* row 3) col)) #\1)
+                   (draw-quad (+ start-x (* i digit-w) (* col scale) 1)
+                              (+ y (* row scale) 1)
+                              scale scale 1.0d0 1.0d0 1.0d0)))))))
+
+(defun draw-item-icon (item cx cy size)
+  "Mini isometric cube in the block's seed-palette colour."
+  (multiple-value-bind (r g b) (get-block-color item)
+    (let ((w (* size 0.5d0)) (h (* size 0.28d0)) (d (* size 0.5d0)))
+      ;; Top face.
+      (gl:color r g b)
+      (gl:with-primitives :quads
+        (gl:vertex cx (- cy d) 0)
+        (gl:vertex (+ cx w) (- cy d (- h)) 0)
+        (gl:vertex cx (+ (- cy d) (* 2 h)) 0)
+        (gl:vertex (- cx w) (- cy d (- h)) 0))
+      ;; Left face.
+      (gl:color (* r 0.72d0) (* g 0.72d0) (* b 0.72d0))
+      (gl:with-primitives :quads
+        (gl:vertex (- cx w) (- cy d (- h)) 0)
+        (gl:vertex cx (+ (- cy d) (* 2 h)) 0)
+        (gl:vertex cx (+ cy h) 0)
+        (gl:vertex (- cx w) (+ cy h (- h)) 0))
+      ;; Right face.
+      (gl:color (* r 0.86d0) (* g 0.86d0) (* b 0.86d0))
+      (gl:with-primitives :quads
+        (gl:vertex cx (+ (- cy d) (* 2 h)) 0)
+        (gl:vertex (+ cx w) (- cy d (- h)) 0)
+        (gl:vertex (+ cx w) (+ cy h (- h)) 0)
+        (gl:vertex cx (+ cy h) 0)))))
+
+(defun draw-slot (player index x y)
+  (let ((stack (inventory-slot (game-player-inventory player) index))
+        (selected (and (< index +hotbar-size+)
+                       (= index (game-player-selected-slot player)))))
+    (draw-quad x y *slot-size* *slot-size* 0.08d0 0.08d0 0.10d0 0.72d0)
+    (when selected
+      (let ((s *slot-size*))
+        (draw-quad (- x 2) (- y 2) (+ s 4) 3 1.0d0 1.0d0 1.0d0)
+        (draw-quad (- x 2) (+ y s -1) (+ s 4) 3 1.0d0 1.0d0 1.0d0)
+        (draw-quad (- x 2) (- y 2) 3 (+ s 4) 1.0d0 1.0d0 1.0d0)
+        (draw-quad (+ x s -1) (- y 2) 3 (+ s 4) 1.0d0 1.0d0 1.0d0)))
+    (unless (slot-empty-p stack)
+      (draw-item-icon (item-stack-item stack)
+                      (+ x (floor *slot-size* 2))
+                      (+ y (floor *slot-size* 2))
+                      34)
+      (when (> (item-stack-count stack) 1)
+        (draw-number (item-stack-count stack)
+                     (+ x *slot-size* -3)
+                     (+ y *slot-size* -17)
+                     3)))))
+
+(defparameter *heart-shape*
+  #("0110110" "1111111" "1111111" "0111110" "0011100" "0001000"))
+
+(defun draw-hearts (player)
+  (multiple-value-bind (ox oy) (hotbar-origin)
+    (let ((health (game-player-health player)))
+      (dotimes (i 10)
+        (let* ((x (+ ox (* i 24))) (y (- oy 24))
+              (filled (>= health (* (1+ i) 2)))
+              (half (and (not filled) (>= health (1+ (* i 2))))))
+          (dotimes (row 6)
+            (dotimes (col 7)
+              (when (char= (char (aref *heart-shape* row) col) #\1)
+                (if (or filled (and half (< col 4)))
+                    (draw-quad (+ x (* col 3)) (+ y (* row 3)) 3 3
+                               0.85d0 0.12d0 0.18d0)
+                    (draw-quad (+ x (* col 3)) (+ y (* row 3)) 3 3
+                               0.25d0 0.08d0 0.10d0 0.8d0))))))))))
+
+(defun render-hud (player)
+  (gl:matrix-mode :projection)
+  (gl:push-matrix)
+  (gl:load-identity)
+  (gl:ortho 0 *window-width* *window-height* 0 -1 1)
+  (gl:matrix-mode :modelview)
+  (gl:push-matrix)
+  (gl:load-identity)
+  (gl:disable :depth-test)
+  (gl:disable :cull-face)
+  (gl:enable :blend)
+  (gl:blend-func :src-alpha :one-minus-src-alpha)
+  ;; Crosshair.
+  (unless *inventory-open*
+    (let ((cx (floor *window-width* 2)) (cy (floor *window-height* 2)))
+      (draw-quad (- cx 9) (1- cy) 18 2 1.0d0 1.0d0 1.0d0 0.8d0)
+      (draw-quad (1- cx) (- cy 9) 2 18 1.0d0 1.0d0 1.0d0 0.8d0)))
+  (draw-hearts player)
+  (if *inventory-open*
+      (progn
+        (draw-quad 0 0 *window-width* *window-height*
+                   0.0d0 0.0d0 0.0d0 0.45d0)
+        (multiple-value-bind (ox oy) (inventory-origin)
+          (draw-quad (- ox 14) (- oy 14)
+                     (+ (* 9 (+ *slot-size* *slot-gap*)) 24)
+                     (+ (* 4 (+ *slot-size* *slot-gap*)) 18 24)
+                     0.16d0 0.16d0 0.19d0 0.92d0))
+        (dotimes (i +inventory-size+)
+          (multiple-value-bind (x y) (slot-position i)
+            (draw-slot player i x y)))
+        (when (and *cursor-stack* (not (slot-empty-p *cursor-stack*)))
+          (draw-item-icon (item-stack-item *cursor-stack*)
+                          *mouse-x* *mouse-y* 34)
+          (when (> (item-stack-count *cursor-stack*) 1)
+            (draw-number (item-stack-count *cursor-stack*)
+                         (+ *mouse-x* 22) (+ *mouse-y* 8) 3))))
+      (multiple-value-bind (ox oy) (hotbar-origin)
+        (dotimes (i +hotbar-size+)
+          (draw-slot player i
+                     (+ ox (* i (+ *slot-size* *slot-gap*))) oy))))
+  (gl:disable :blend)
+  (gl:enable :cull-face)
+  (gl:enable :depth-test)
+  (gl:pop-matrix)
+  (gl:matrix-mode :projection)
+  (gl:pop-matrix)
+  (gl:matrix-mode :modelview))

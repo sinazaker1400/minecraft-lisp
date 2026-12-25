@@ -46,6 +46,9 @@
 ;;;; Player.  Position is the feet; the eye is 1.62 above it.
 ;;;; ROT-X is pitch (positive looks up), ROT-Y is yaw (0 looks along -Z).
 
+;; Defined in inventory.lisp.
+(declaim (ftype (function () simple-vector) make-inventory))
+
 (defstruct game-player
   (x 8.5d0 :type double-float)
   (y 32.0d0 :type double-float)
@@ -58,7 +61,10 @@
   (on-ground nil)
   (flying t)
   (health 20.0d0 :type double-float)
-  (selected-block +grass+ :type integer))
+  (selected-block +grass+ :type integer)
+  (inventory (make-inventory))
+  (selected-slot 0 :type integer)
+  (creative nil))
 
 (defun player-eye-position (player)
   (values (game-player-x player)

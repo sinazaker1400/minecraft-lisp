@@ -469,6 +469,73 @@
               (> (light-brightness 0 14) (light-brightness 0 0))
               (<= (light-brightness 15 15) 1.0d0))))
 
+;;; Inventory: stacking, clicks, drops, placing consumes.
+(let ((inv (make-inventory)))
+  (check "adding merges into one stack"
+         (and (zerop (inventory-add inv +dirt+ 40))
+              (zerop (inventory-add inv +dirt+ 40))
+              (= (inventory-count inv +dirt+) 80)
+              (= (item-stack-count (inventory-slot inv 0)) 64)
+              (= (item-stack-count (inventory-slot inv 1)) 16)))
+  (check "full inventory reports leftovers"
+         (plusp (inventory-add inv +stone+ (* 64 40))))
+  (check "taking from a slot empties it"
+         (and (= (inventory-take-from-slot inv 1 16) 16)
+              (slot-empty-p (inventory-slot inv 1)))))
+(let ((inv (make-inventory))
+      (cursor (make-item-stack)))
+  (inventory-add inv +wood+ 10)
+  (inventory-click-slot inv 0 cursor 1)
+  (check "left click picks up the stack"
+         (and (= (item-stack-count cursor) 10)
+              (slot-empty-p (inventory-slot inv 0))))
+  (inventory-click-slot inv 5 cursor 3)
+  (check "right click places one"
+         (and (= (item-stack-count (inventory-slot inv 5)) 1)
+              (= (item-stack-count cursor) 9)))
+  (inventory-click-slot inv 5 cursor 1)
+  (check "left click merges back"
+         (and (= (item-stack-count (inventory-slot inv 5)) 10)
+              (slot-empty-p cursor)))
+  (inventory-click-slot inv 5 cursor 3)
+  (check "right click picks up half"
+         (and (= (item-stack-count cursor) 5)
+              (= (item-stack-count (inventory-slot inv 5)) 5))))
+(check "block drops make sense"
+       (and (= (block-drop +grass+) +dirt+)
+            (= (block-drop +stone+) +stone+)
+            (= (block-drop +water+) +air+)
+            (= (block-drop +glow+) +glow+)))
+(reset-world 42)
+(let ((player (give-starting-kit (make-game-player))))
+  (check "starting kit has building blocks"
+         (and (plusp (inventory-count (game-player-inventory player)
+                                      +dirt+))
+              (plusp (inventory-count (game-player-inventory player)
+                                      +glow+))))
+  (set-block 0 100 0 +air+)
+  (let ((before (inventory-count (game-player-inventory player) +dirt+)))
+    (setf (game-player-selected-slot player) 0)
+    (check "placing consumes from the hotbar"
+           (and (player-place-selected player 0 100 0)
+                (= (get-block 0 100 0) +dirt+)
+                (= (inventory-count (game-player-inventory player) +dirt+)
+                   (1- before)))))
+  (let ((before (inventory-count (game-player-inventory player) +dirt+)))
+    (player-break-block player 0 100 0)
+    (check "breaking collects the drop"
+           (and (= (get-block 0 100 0) +air+)
+                (= (inventory-count (game-player-inventory player) +dirt+)
+                   (1+ before)))))
+  (setf (game-player-creative player) t)
+  (fill-creative-hotbar player)
+  (let ((before (inventory-count (game-player-inventory player) +grass+)))
+    (setf (game-player-selected-slot player) 0)
+    (player-place-selected player 0 100 0)
+    (check "creative placing does not consume"
+           (= (inventory-count (game-player-inventory player) +grass+)
+              before))))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))
