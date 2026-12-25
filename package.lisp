@@ -67,6 +67,9 @@
    #:item-attack-damage #:recipe #:recipe-ingredients #:recipe-result
    #:recipe-result-count #:recipe-name #:all-recipes #:alchemy-recipe
    #:print-alchemy-recipe #:can-craft-p #:craft #:eat-selected
+   ;; Procedural sound
+   #:+sample-rate+ #:synthesize #:seed-scale #:scale-note
+   #:species-voice-pitch
    #:*world-edits* #:*genome-overrides*
    ;; Player / interaction
    #:game-player #:make-game-player

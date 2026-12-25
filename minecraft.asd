@@ -5,7 +5,7 @@
 
 (asdf:defsystem :minecraft/core
   :name "minecraft-core"
-  :version "0.9.0"
+  :version "0.10.0"
   :author "Sina Zaker"
   :license "MIT"
   :description "Seed-driven infinite-Y voxel world core in Common Lisp"
@@ -21,12 +21,13 @@
                (:file "textures")
                (:file "persistence")
                (:file "crafting")
+               (:file "sound")
                (:file "world-interaction")
                (:file "mobs")))
 
 (asdf:defsystem :minecraft
   :name "minecraft"
-  :version "0.9.0"
+  :version "0.10.0"
   :author "Sina Zaker"
   :license "MIT"
   :description "A Minecraft-like 3D voxel game in Common Lisp"
@@ -34,7 +35,8 @@
                :sdl2
                :cl-opengl)
   :serial t
-  :components ((:file "input")
+  :components ((:file "audio")
+               (:file "input")
                (:file "opengl-setup")
                (:file "rendering")
                (:file "main")))

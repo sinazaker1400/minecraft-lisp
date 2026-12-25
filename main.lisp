@@ -9,6 +9,9 @@
 (defparameter *mob-spawn-timer* 0.0d0)
 (defparameter *save-file* nil)
 (defparameter *autosave-timer* 0.0d0)
+(defparameter *ambient-timer* 4.0d0)
+(defparameter *ambient-counter* 0)
+(defparameter *last-health* 20.0d0)
 
 
 (defun spawn-player ()
@@ -50,8 +53,12 @@
          (set-inventory-open nil)
          (setf *running* nil)))
     (:scancode-e (set-inventory-open (not *inventory-open*)))
+    (:scancode-m
+     (setf *sound-enabled* (not *sound-enabled*))
+     (format t "~&Sound ~:[off~;on~].~%" *sound-enabled*))
     (:scancode-r
      (when (eat-selected *game-player*)
+       (play-sound :eat)
        (format t "~&You eat a plant. Health ~,1F.~%"
                (game-player-health *game-player*))))
     (:scancode-c
@@ -92,6 +99,7 @@
                                    index *cursor-stack* button))
             (recipe
              (when (craft *game-player* recipe)
+               (play-sound :craft)
                (format t "~&Crafted ~A.~%" (recipe-name recipe))))))
     (return-from on-mouse-button))
   (multiple-value-bind (x y z nx ny nz block-dist)
@@ -102,18 +110,25 @@
          (cond ((and mob (or (null x) (< mob-dist block-dist)))
                 (multiple-value-bind (dx dy dz) (player-forward *game-player*)
                   (declare (ignore dy))
+                  (play-sound :hit :pitch (species-voice-pitch
+                                           (mob-species mob)))
                   (when (eq (damage-mob mob (item-attack-damage (item-stack-item (selected-stack *game-player*))) dx dz) :dead)
+                    (play-sound :die :pitch (species-voice-pitch
+                                             (mob-species mob)))
                     ;; A kill drops a snack or a glow fruit.
                     (unless (game-player-creative *game-player*)
                       (inventory-add
                        (game-player-inventory *game-player*)
                        (if (> (mob-species-pattern (mob-species mob)) 0.5d0)
                            +glow+ +plant+))))))
-               (x (player-break-block *game-player* x y z)))))
+               (x (let ((broken (player-break-block *game-player*
+                                                    x y z)))
+                    (when broken
+                      (play-sound :break :variant broken)))))))
       (3 ;; Right: place the selected hotbar item against the face.
-       (when x
-         (player-place-selected *game-player*
-                                (+ x nx) (+ y ny) (+ z nz)))))))
+       (when (and x (player-place-selected *game-player*
+                                           (+ x nx) (+ y ny) (+ z nz)))
+         (play-sound :place))))))
 
 (defun game-frame ()
   (let ((dt (if *inventory-open* 0.0d0 (frame-dt))))
@@ -126,6 +141,20 @@
                *world*))
     (update-player-input *game-player* dt)
     (update-mobs dt *game-player*)
+    (when (< (game-player-health *game-player*) *last-health*)
+      (play-sound :hurt))
+    (setf *last-health* (game-player-health *game-player*))
+    (decf *ambient-timer* dt)
+    (when (<= *ambient-timer* 0.0d0)
+      (incf *ambient-counter*)
+      (setf *ambient-timer*
+            (+ 6.0d0 (* 8.0d0 (hash-unit-4 *world-seed* 999
+                                           *ambient-counter* 0))))
+      (play-sound :note :variant (mod *ambient-counter* 10))
+      (let ((mob (first *mobs*)))
+        (when mob
+          (play-sound :chirp :pitch (species-voice-pitch
+                                     (mob-species mob))))))
     (incf *autosave-timer* dt)
     (when (and *save-file* (> *autosave-timer* 30.0d0))
       (setf *autosave-timer* 0.0d0)
@@ -205,13 +234,14 @@ come back.  The world autosaves every 30 seconds and on quit.
               (structure-z s) dist)))
   (format t "~&WASD move, mouse look, Space up/jump, Shift down, ~
              F toggle fly/gravity, T sunrise, 1-9/wheel select slot, ~
-             E inventory+crafting, C creative, R eat plant, ~
+             E inventory+crafting, C creative, R eat, M mute, ~
              left click break/collect, ~
              right click place, Esc quit.~%")
-  (sdl2:with-init (:video)
+  (sdl2:with-init (:video :audio)
     (unwind-protect
          (progn
            (initialize-window width height)
+           (init-audio)
            (ensure-chunks-around *game-player*)
            (ensure-mobs-around *game-player*)
            (setf *last-chunk-key* (player-chunk-key *game-player*)
@@ -246,7 +276,7 @@ come back.  The world autosaves every 30 seconds and on quit.
                       (if *running*
                           (game-frame)
                           (throw 'quit-game nil))))))
-      (cleanup-window)))
+      (progn (shutdown-audio) (cleanup-window))))
   (when *save-file*
     (save-world *save-file* *game-player*)
     (format t "~&Saved to ~A (~D edits).~%" *save-file* (edit-count)))

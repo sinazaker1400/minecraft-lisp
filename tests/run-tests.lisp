@@ -665,6 +665,28 @@
             (not (solid-block-p +torch+))
             (placeable-item-p +torch+)))
 
+;;; Procedural sound: synthesis is deterministic and bounded.
+(reset-world 42)
+(dolist (kind '(:break :place :hit :die :hurt :eat :craft :note :chirp))
+  (let ((samples (synthesize kind :variant 3)))
+    (check (format nil "~A sound is audible and bounded" kind)
+           (and (plusp (length samples))
+                (some (lambda (s) (> (abs s) 1000)) samples)
+                (every (lambda (s) (<= (abs s) 32767)) samples)))))
+(check "same seed synthesizes identical sounds"
+       (equalp (synthesize :craft) (synthesize :craft)))
+(let ((a (synthesize :craft)))
+  (reset-world 43)
+  (check "different seed, different world scale"
+         (not (equalp a (synthesize :craft)))))
+(reset-world 42)
+(check "scale notes ascend"
+       (< (scale-note 0) (scale-note 2) (scale-note 4)))
+(check "species voices differ by size"
+       (let ((small (make-mob-species :size 0.5d0 :pattern 0.5d0))
+             (big (make-mob-species :size 1.4d0 :pattern 0.5d0)))
+         (> (species-voice-pitch small) (species-voice-pitch big))))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))
