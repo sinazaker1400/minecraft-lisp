@@ -84,6 +84,9 @@ Two ASDF systems in `minecraft.asd`:
   `lighting.lisp` (sky/block light flood fill, ambient occlusion, day
   cycle — day length and night brightness are genome laws),
   `inventory.lisp` (36 slots, stacking, drops, creative palette),
+  `textures.lisp` (procedural 16x16 tile atlas painted from the seed:
+  grass fringe, bark and rings, brick mortar, plank boards, lava
+  crust, glass shine — no image files),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -109,10 +112,11 @@ species with wander/flock/flee/chase behaviour and combat, seeded
 structures (surface, sky and underground), seed-invented trees,
 sky/block lighting with ambient occlusion and a day/night cycle
 (sun, moon, dusk colours, blob shadows), inventory + hotbar HUD
-with hearts and crosshair, flying + gravity with
+with hearts and crosshair, procedural seed-painted textures,
+flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: textures and world persistence
+Next: world persistence
 (player edits currently live only in loaded chunks).
 
 ## License

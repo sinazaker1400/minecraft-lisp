@@ -1,6 +1,8 @@
 (in-package :minecraft-3d)
 
 (defparameter *window* nil)
+(defparameter *block-texture* nil
+  "OpenGL texture id of the procedural atlas, uploaded lazily.")
 (defparameter *gl-context* nil)
 (defparameter *window-width* 1280)
 (defparameter *window-height* 720)
@@ -48,6 +50,7 @@
 
 (defun cleanup-window ()
   (set-relative-mouse-mode nil)
+  (setf *block-texture* nil)
   (when *gl-context*
     (sdl2:gl-delete-context *gl-context*)
     (setf *gl-context* nil))

@@ -57,6 +57,8 @@
    #:inventory-take-from-slot #:inventory-click-slot #:block-drop
    #:give-starting-kit #:fill-creative-hotbar #:selected-stack
    #:player-place-selected #:player-break-block
+   ;; Procedural textures
+   #:+tile-size+ #:block-tile #:tile-pixel #:make-texture-atlas #:tile-uv
    ;; Player / interaction
    #:game-player #:make-game-player
    #:game-player-x #:game-player-y #:game-player-z

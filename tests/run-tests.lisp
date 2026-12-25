@@ -536,6 +536,38 @@
            (= (inventory-count (game-player-inventory player) +grass+)
               before))))
 
+;;; Procedural textures: atlas is a pure function of the seed.
+(reset-world 42)
+(multiple-value-bind (data width height) (make-texture-atlas)
+  (check "atlas has the expected shape"
+         (and (= width 128) (= height 64)
+              (= (length data) (* width height 4))))
+  (reset-world 42)
+  (check "same seed paints the identical atlas"
+         (equalp data (make-texture-atlas)))
+  (reset-world 43)
+  (check "different seed repaints the atlas"
+         (not (equalp data (make-texture-atlas)))))
+(reset-world 42)
+(check "grass has distinct top, side and bottom tiles"
+       (and (= (block-tile +grass+ 4) +tile-grass-top+)
+            (= (block-tile +grass+ 0) +tile-grass-side+)
+            (= (block-tile +grass+ 5) +tile-dirt+)))
+(check "log ends differ from bark"
+       (/= (block-tile +wood+ 4) (block-tile +wood+ 0)))
+(check "glass centre is translucent, frame is not"
+       (and (< (nth-value 3 (tile-pixel +tile-glass+ 8 8)) 128)
+            (> (nth-value 3 (tile-pixel +tile-glass+ 0 0)) 200)))
+(check "water is translucent"
+       (< (nth-value 3 (tile-pixel +tile-water+ 8 8)) 255))
+(check "brick mortar is brighter than brick face"
+       (> (tile-pixel +tile-brick+ 3 0)
+          (tile-pixel +tile-brick+ 3 2)))
+(check "tile UVs stay inside the tile"
+       (multiple-value-bind (u v) (tile-uv +tile-brick+ 0 0)
+         (multiple-value-bind (u2 v2) (tile-uv +tile-brick+ 1 1)
+           (and (< 0.0d0 u u2 1.0d0) (< 0.0d0 v v2 1.0d0)))))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))

@@ -18,7 +18,9 @@
     (( 0 -1  0) 0.55d0 ((0 0 0) (1 0 0) (1 0 1) (0 0 1))))) ; -Y
 
 (defun face-visible-p (block-id neighbour-id)
-  (and (not (solid-block-p neighbour-id))
+  ;; Faces show against air/fluids and through glass and ice.
+  (and (or (not (solid-block-p neighbour-id))
+           (member neighbour-id (list +glass+ +ice+)))
        (/= neighbour-id block-id)))
 
 (defun face-tangents (normal corner)
@@ -62,8 +64,7 @@ for ambient occlusion sampling."
                                           (+ wy (second n))
                                           (+ wz (third n))))))
                     (when (face-visible-p block-id neighbour)
-                      (multiple-value-bind (r g b)
-                          (get-block-color block-id wx wy wz)
+                      (let ((tile (block-tile block-id f)))
                         (multiple-value-bind (sky block-light)
                             (get-light (+ wx (first n))
                                        (+ wy (second n))
@@ -80,7 +81,7 @@ for ambient occlusion sampling."
                                        (list sky block-light
                                              (vertex-ao wx wy wz n ta tb))))
                                    (third face))))
-                            (push (list wx wy wz f r g b vertices)
+                            (push (list wx wy wz f tile vertices)
                                   mesh)))))))))))))
     (setf (chunk-mesh chunk) mesh
           (chunk-needs-update chunk) nil)
@@ -116,7 +117,7 @@ current time of day, and ambient occlusion."
     (gl:new-list id :compile)
     (gl:with-primitives :triangles
       (dolist (face (chunk-mesh chunk))
-        (destructuring-bind (wx wy wz f r g b vertices) face
+        (destructuring-bind (wx wy wz f tile vertices) face
           (let* ((corners (third (aref *faces* f)))
                  (shade (second (aref *faces* f)))
                  ;; Flip the quad diagonal toward the brighter pair of
@@ -132,9 +133,18 @@ current time of day, and ambient occlusion."
                 (let ((brightness (* shade
                                      (light-brightness sky block-light)
                                      (ao-brightness vertex-ao))))
-                  (gl:color (* r brightness) (* g brightness)
-                            (* b brightness))))
-              (let ((c (nth i corners)))
+                  ;; Colour lives in the texture; vertex colour is
+                  ;; pure lighting, modulated by OpenGL.
+                  (gl:color brightness brightness brightness)))
+              (let* ((c (nth i corners))
+                     (normal (first (aref *faces* f)))
+                     ;; Project the corner onto the face's two axes.
+                     (u (cond ((/= (first normal) 0) (third c))
+                              (t (first c))))
+                     (v (cond ((/= (second normal) 0) (third c))
+                              (t (second c)))))
+                (multiple-value-bind (tu tv) (tile-uv tile u v)
+                  (gl:tex-coord tu tv))
                 (gl:vertex (- (+ wx (first c)) base-x)
                            (- (+ wy (second c)) base-y)
                            (- (+ wz (third c)) base-z))))))))
@@ -327,6 +337,19 @@ night, warmed toward orange near sunrise and sunset."
         (gl:enable :cull-face)
         (gl:enable :depth-test)))))
 
+(defun ensure-block-texture ()
+  (unless *block-texture*
+    (multiple-value-bind (data width height) (make-texture-atlas)
+      (setf *block-texture* (first (gl:gen-textures 1)))
+      (gl:bind-texture :texture-2d *block-texture*)
+      (gl:tex-parameter :texture-2d :texture-min-filter :nearest)
+      (gl:tex-parameter :texture-2d :texture-mag-filter :nearest)
+      (gl:tex-parameter :texture-2d :texture-wrap-s :clamp-to-edge)
+      (gl:tex-parameter :texture-2d :texture-wrap-t :clamp-to-edge)
+      (gl:tex-image-2d :texture-2d 0 :rgba width height 0
+                       :rgba :unsigned-byte data :raw t)))
+  *block-texture*)
+
 (defun render-scene (player)
   (multiple-value-bind (r g b) (sky-color)
     (gl:clear-color r g b 1.0d0))
@@ -335,10 +358,16 @@ night, warmed toward orange near sunrise and sunset."
   (setup-camera player)
   (render-sun-and-moon)
   (multiple-value-bind (eye-x eye-y eye-z) (player-eye-position player)
+    (gl:enable :texture-2d)
+    (gl:enable :blend)
+    (gl:blend-func :src-alpha :one-minus-src-alpha)
+    (gl:bind-texture :texture-2d (ensure-block-texture))
     (maphash (lambda (key chunk)
                (declare (ignore key))
                (render-chunk chunk eye-x eye-y eye-z))
              *world*)
+    (gl:disable :blend)
+    (gl:disable :texture-2d)
     (render-blob-shadow (game-player-x player) (game-player-y player)
                         (game-player-z player) 0.45d0
                         eye-x eye-y eye-z)
