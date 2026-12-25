@@ -109,6 +109,14 @@
   "Chunks are kept loaded within this Chebyshev distance of the player,
 in all three axes.")
 
+;; Defined in persistence.lisp.
+(declaim (special *genome-overrides*)
+         (ftype (function () t) clear-edits)
+         (ftype (function (integer integer integer integer) integer)
+                record-edit)
+         (ftype (function (chunk) chunk) apply-edits-to-chunk)
+         (ftype (function (integer integer integer) t) find-edit))
+
 (defun reset-world (seed &rest genome-overrides)
   "Start a fresh world from SEED (integer or numeric string).
 GENOME-OVERRIDES is a plist forcing individual world laws, e.g.
@@ -116,6 +124,8 @@ GENOME-OVERRIDES is a plist forcing individual world laws, e.g.
   (setf *world-seed* (parse-seed seed)
         *genome* (apply #'make-genome-from-seed *world-seed* genome-overrides)
         *world* (make-hash-table :test 'equal))
+  (setf *genome-overrides* genome-overrides)
+  (clear-edits)
   *genome*)
 
 (defun world->chunk-coord (coord)
@@ -149,15 +159,16 @@ arbitrarily large positive/negative heights)."
         chunk)))
 
 (defun get-block (x y z)
-  "Block id at integer world coordinates.  Unloaded space is air.
-There is no Y limit: any integer Y is valid."
+  "Block id at integer world coordinates.  Unloaded space is air,
+except recorded player edits, which always show.  There is no Y
+limit: any integer Y is valid."
   (let ((chunk (find-chunk (world->chunk-coord x)
                            (world->chunk-coord y)
                            (world->chunk-coord z))))
     (if chunk
         (aref (chunk-blocks chunk)
               (world->local x) (world->local y) (world->local z))
-        +air+)))
+        (or (find-edit x y z) +air+))))
 
 (defun set-block (x y z block-id)
   "Set the block at integer world coordinates, generating its chunk if
@@ -171,6 +182,7 @@ needed, and mark affected chunk meshes for rebuild."
          (lz (world->local z)))
     (setf (aref (chunk-blocks chunk) lx ly lz) block-id
           (chunk-needs-update chunk) t)
+    (record-edit x y z block-id)
     ;; Light from an edit reaches into neighbouring chunks, so rebuild
     ;; the whole 3x3x3 neighbourhood, not just border neighbours.
     (loop for dx from -1 to 1 do
@@ -182,8 +194,8 @@ needed, and mark affected chunk meshes for rebuild."
 
 (defun ensure-chunks-around (player &optional (radius *chunk-radius*))
   "Generate every chunk within RADIUS of the player (all three axes) and
-drop chunks farther than RADIUS+1.  Note: dropped chunks lose player
-edits until world persistence is implemented."
+drop chunks farther than RADIUS+1.  Player edits survive unloading:
+they are recorded and re-applied when a chunk regenerates."
   (let ((pcx (world->chunk-coord (game-player-x player)))
         (pcy (world->chunk-coord (game-player-y player)))
         (pcz (world->chunk-coord (game-player-z player))))

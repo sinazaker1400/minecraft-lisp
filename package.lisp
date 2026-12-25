@@ -59,6 +59,9 @@
    #:player-place-selected #:player-break-block
    ;; Procedural textures
    #:+tile-size+ #:block-tile #:tile-pixel #:make-texture-atlas #:tile-uv
+   ;; Persistence
+   #:save-world #:load-world #:default-save-path #:edit-count
+   #:*world-edits* #:*genome-overrides*
    ;; Player / interaction
    #:game-player #:make-game-player
    #:game-player-x #:game-player-y #:game-player-z

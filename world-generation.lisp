@@ -194,6 +194,7 @@ structures are computed once per chunk instead of once per block."
                     (setf block override)
                     (return))))
               (setf (aref blocks lx ly lz) block))))))
+    (apply-edits-to-chunk chunk)
     (setf (chunk-mesh chunk) nil
           (chunk-needs-update chunk) t)
     chunk))

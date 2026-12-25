@@ -7,6 +7,8 @@
 (defparameter *last-frame-ticks* 0)
 (defparameter *last-chunk-key* nil)
 (defparameter *mob-spawn-timer* 0.0d0)
+(defparameter *save-file* nil)
+(defparameter *autosave-timer* 0.0d0)
 
 
 (defun spawn-player ()
@@ -116,6 +118,10 @@
                *world*))
     (update-player-input *game-player* dt)
     (update-mobs dt *game-player*)
+    (incf *autosave-timer* dt)
+    (when (and *save-file* (> *autosave-timer* 30.0d0))
+      (setf *autosave-timer* 0.0d0)
+      (save-world *save-file* *game-player*))
     (incf *mob-spawn-timer* dt)
     (when (> *mob-spawn-timer* 2.0d0)
       (setf *mob-spawn-timer* 0.0d0)
@@ -143,18 +149,36 @@
 
 (defun start-game (&rest args)
   "Start the game in a world generated from a seed (integer or numeric
-string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
-:GENOME-OVERRIDES, a plist forcing individual world laws:
+string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT,
+:GENOME-OVERRIDES, a plist forcing individual world laws, and
+:SAVE-FILE (default saves/seed-<seed>.lisp; NIL disables saving).
+An existing save is loaded: edits, player, inventory and time of day
+come back.  The world autosaves every 30 seconds and on quit.
   (start-game \"42\" :genome-overrides '(:gravity 3.7d0))"
   (let ((seed 12345))
     (when (and args (not (keywordp (first args))))
       (setf seed (pop args)))
-    (destructuring-bind (&key (width 1280) (height 720) genome-overrides)
+    (destructuring-bind (&key (width 1280) (height 720) genome-overrides
+                              (save-file :default))
         args
-  (apply #'reset-world seed genome-overrides)
-  (setf *time-of-day* 0.06d0)
+  (setf *save-file* (if (eq save-file :default)
+                        (default-save-path seed)
+                        save-file)
+        *autosave-timer* 0.0d0)
+  (let ((loaded (and *save-file* (load-world *save-file*))))
+    (if loaded
+        (progn
+          (setf *game-player* loaded)
+          (format t "~&Loaded save ~A (~D edits).~%"
+                  *save-file* (edit-count)))
+        (progn
+          (apply #'reset-world seed genome-overrides)
+          (setf *time-of-day* 0.06d0
+                *game-player* (give-starting-kit (spawn-player)))
+          (when *save-file*
+            (format t "~&New world; will save to ~A.~%" *save-file*)))))
   (clear-mobs)
-  (setf *game-player* (give-starting-kit (spawn-player))
+  (setf
         *inventory-open* nil
         *cursor-stack* (make-item-stack)
         *running* t
@@ -213,5 +237,8 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
                           (game-frame)
                           (throw 'quit-game nil))))))
       (cleanup-window)))
+  (when *save-file*
+    (save-world *save-file* *game-player*)
+    (format t "~&Saved to ~A (~D edits).~%" *save-file* (edit-count)))
   (setf *running* nil)
   *game-player*)))

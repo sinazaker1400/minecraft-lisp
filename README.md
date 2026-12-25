@@ -87,6 +87,9 @@ Two ASDF systems in `minecraft.asd`:
   `textures.lisp` (procedural 16x16 tile atlas painted from the seed:
   grass fringe, bark and rings, brick mortar, plank boards, lava
   crust, glass shine — no image files),
+  `persistence.lisp` (saves store only the diff: block edits, player,
+  inventory, time of day; autosave every 30s and on quit to
+  `saves/seed-<seed>.lisp`, loaded automatically on start),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -112,11 +115,11 @@ species with wander/flock/flee/chase behaviour and combat, seeded
 structures (surface, sky and underground), seed-invented trees,
 sky/block lighting with ambient occlusion and a day/night cycle
 (sun, moon, dusk colours, blob shadows), inventory + hotbar HUD
-with hearts and crosshair, procedural seed-painted textures,
+with hearts and crosshair, procedural seed-painted textures, world persistence,
 flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: world persistence
+Next: crafting, sound, and more biomes
 (player edits currently live only in loaded chunks).
 
 ## License

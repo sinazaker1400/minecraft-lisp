@@ -568,6 +568,43 @@
          (multiple-value-bind (u2 v2) (tile-uv +tile-brick+ 1 1)
            (and (< 0.0d0 u u2 1.0d0) (< 0.0d0 v v2 1.0d0)))))
 
+;;; Persistence: edits survive chunk unloading and save/load.
+(reset-world 42)
+(set-block 3 40 3 +glow+)
+(set-block 3 -5000 3 +brick+)
+(let ((player (make-game-player :x 100.0d0 :y 40.0d0 :z 100.0d0)))
+  (ensure-chunks-around player)       ; drops the edited chunks
+  (check "edit survives chunk unloading"
+         (and (= (get-block 3 40 3) +glow+)
+              (= (get-block 3 -5000 3) +brick+))))
+(check "re-editing the same block keeps one edit"
+       (progn (set-block 3 40 3 +plank+)
+              (and (= (edit-count) 2) (= (get-block 3 40 3) +plank+))))
+(let ((path "/tmp/minecraft-test-save.lisp")
+      (player (give-starting-kit
+               (make-game-player :x 12.5d0 :y 300.0d0 :z -7.5d0
+                                 :health 13.0d0 :selected-slot 4))))
+  (setf *time-of-day* 0.4d0)
+  (save-world path player)
+  (reset-world 999)
+  (check "reset clears edits" (zerop (edit-count)))
+  (let ((loaded (load-world path)))
+    (check "load restores seed, edits, player, inventory, time"
+           (and (= *world-seed* 42)
+                (= (get-block 3 40 3) +plank+)
+                (= (get-block 3 -5000 3) +brick+)
+                (= (game-player-y loaded) 300.0d0)
+                (= (game-player-health loaded) 13.0d0)
+                (= (game-player-selected-slot loaded) 4)
+                (plusp (inventory-count
+                        (game-player-inventory loaded) +dirt+))
+                (< (abs (- *time-of-day* 0.4d0)) 1.0d-9))))
+  (delete-file path))
+(check "loading a missing save returns NIL"
+       (null (load-world "/tmp/minecraft-no-such-save.lisp")))
+(check "default save path is per-seed"
+       (string= (default-save-path "42") "saves/seed-42.lisp"))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))
