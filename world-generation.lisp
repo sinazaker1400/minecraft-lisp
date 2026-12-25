@@ -148,11 +148,11 @@ seed; player edits live in chunks on top of this."
       ((< y -48) +deep-stone+)
       (t +stone+))))
 
-;; Defined in structures.lisp.
+;; Defined in structures.lisp and trees.lisp.
 (declaim (ftype (function (integer integer integer integer) list)
-                structures-overlapping)
+                structures-overlapping trees-overlapping)
          (ftype (function (t integer integer integer) (or null integer))
-                structure-block))
+                structure-block tree-block))
 
 (defun generate-chunk (chunk)
   "Fill CHUNK's blocks from the generation function, then apply any
@@ -168,7 +168,11 @@ structures are computed once per chunk instead of once per block."
       (dotimes (lz +chunk-size+)
         (setf (aref heights lx lz)
               (terrain-height (+ base-x lx) (+ base-z lz)))))
-    (let ((structures (structures-overlapping
+    (let ((trees (trees-overlapping
+                  base-x base-z
+                  (+ base-x (1- +chunk-size+))
+                  (+ base-z (1- +chunk-size+))))
+          (structures (structures-overlapping
                        base-x base-z
                        (+ base-x (1- +chunk-size+))
                        (+ base-z (1- +chunk-size+)))))
@@ -177,6 +181,13 @@ structures are computed once per chunk instead of once per block."
           (dotimes (lz +chunk-size+)
             (let* ((x (+ base-x lx)) (y (+ base-y ly)) (z (+ base-z lz))
                    (block (block-at x y z (aref heights lx lz))))
+              ;; Trees first, then structures: a house always wins
+              ;; over a canopy growing through it.
+              (dolist (tree trees)
+                (let ((override (tree-block tree x y z)))
+                  (when override
+                    (setf block override)
+                    (return))))
               (dolist (s structures)
                 (let ((override (structure-block s x y z)))
                   (when override

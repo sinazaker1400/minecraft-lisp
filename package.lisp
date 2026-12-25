@@ -36,6 +36,14 @@
    #:structure-decay #:structure-door-side
    #:structure-in-cell #:structures-overlapping #:nearest-structure
    #:structure-block #:structure-block-at
+   ;; Trees
+   #:tree-species #:tree-species-shape #:tree-species-min-height
+   #:tree-species-max-height #:tree-species-radius
+   #:tree-species-fruitiness #:tree-species-trunk
+   #:world-tree-species #:print-tree-species
+   #:world-tree #:tree-x #:tree-y #:tree-z #:tree-height #:tree-radius
+   #:tree-shape #:tree-biome #:tree-trunk
+   #:tree-in-cell #:trees-overlapping #:tree-block #:tree-block-at
    ;; Player / interaction
    #:game-player #:make-game-player
    #:game-player-x #:game-player-y #:game-player-z

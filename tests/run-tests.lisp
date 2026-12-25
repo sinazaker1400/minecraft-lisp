@@ -334,6 +334,75 @@
 (check "nearest-structure finds something at full density"
        (not (null (nearest-structure 8 8))))
 
+;;; Trees: species and placement are a pure function of the seed.
+(let ((a (world-tree-species 42))
+      (b (world-tree-species "42"))
+      (c (world-tree-species 43)))
+  (check "same seed, same tree species"
+         (and (eq (tree-species-shape a) (tree-species-shape b))
+              (= (tree-species-max-height a)
+                 (tree-species-max-height b))))
+  (check "tree species shape is a known shape"
+         (member (tree-species-shape a)
+                 '(:blob :cone :umbrella :column :droopy)))
+  (check "different seed can invent a different tree"
+         (or (not (eq (tree-species-shape a) (tree-species-shape c)))
+             (/= (tree-species-radius a) (tree-species-radius c))
+             (/= (tree-species-fruitiness a)
+                 (tree-species-fruitiness c)))))
+(reset-world 42 :flora-density 0.0d0)
+(check "zero flora density means no trees"
+       (loop for cx from -8 to 8
+             never (loop for cz from -8 to 8
+                         thereis (tree-in-cell cx cz))))
+(reset-world 42 :flora-density 1.0d0)
+(check "full flora density grows many trees"
+       (> (loop for cx from -12 to 12 sum
+                (loop for cz from -12 to 12 count (tree-in-cell cx cz)))
+          100))
+(check "trees never grow underwater"
+       (loop for cx from -12 to 12
+             always (loop for cz from -12 to 12
+                          for tree = (tree-in-cell cx cz)
+                          always (or (null tree)
+                                     (> (tree-y tree)
+                                        (genome-sea-level *genome*))))))
+(check "desert trees are cacti, snow trees are conifers"
+       (loop for cx from -20 to 20
+             always (loop for cz from -20 to 20
+                          for tree = (tree-in-cell cx cz)
+                          always (or (null tree)
+                                     (case (tree-biome tree)
+                                       (:desert (eq (tree-shape tree)
+                                                    :cactus))
+                                       (:snow (eq (tree-shape tree)
+                                                  :cone))
+                                       (otherwise t))))))
+(let ((tree (loop for cx from -8 to 8
+                  thereis (loop for cz from -8 to 8
+                                for tr = (tree-in-cell cx cz)
+                                when (and tr (not (eq (tree-shape tr)
+                                                      :cactus)))
+                                  return tr))))
+  (check "a tree exists near spawn at full flora" (not (null tree)))
+  (when tree
+    (ensure-chunks-around
+     (make-game-player :x (float (tree-x tree) 1.0d0)
+                       :y (float (tree-y tree) 1.0d0)
+                       :z (float (tree-z tree) 1.0d0))
+     1)
+    (check "tree trunk is built in the world"
+           (= (get-block (tree-x tree) (tree-y tree) (tree-z tree))
+              (tree-trunk tree)))
+    (check "tree canopy has leaves in the world"
+           (loop for x from (- (tree-x tree) 4) to (+ (tree-x tree) 4)
+                 thereis (loop for z from (- (tree-z tree) 4)
+                                 to (+ (tree-z tree) 4)
+                               thereis (loop for y from (tree-y tree)
+                                               to (+ (tree-y tree) 14)
+                                             thereis (= (get-block x y z)
+                                                        +leaves+)))))))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))

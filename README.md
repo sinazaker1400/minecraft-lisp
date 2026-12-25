@@ -15,7 +15,10 @@ A 3D voxel game inspired by Minecraft, written in Common Lisp
   the structures scattered through the world: houses, towers, ruins
   and gates on the surface, shrines floating in the sky, vaults buried
   deep underground, each with seed-rolled dimensions, materials and
-  decay. Every law can also be overridden by hand when creating a world.
+  decay. Trees too: each seed invents a tree species (canopy shape,
+  height, glowing fruit), forests grow dense, deserts grow cacti and
+  snowy biomes grow conifers. Every law can also be overridden by
+  hand when creating a world.
 
 ## Running
 
@@ -46,7 +49,7 @@ world laws regardless of the seed:
 On startup the game prints the world's genome (terrain, climate,
 palette, physics, mob parameters), the three species that live in
 it — a ground grazer, a hunter and a flyer, each invented by the
-seed — and where the nearest structure stands.
+seed — its tree species, and where the nearest structure stands.
 
 ## Controls
 
@@ -74,6 +77,7 @@ Two ASDF systems in `minecraft.asd`:
   any Y), `structures.lisp` (seed-placed houses, towers, ruins, gates,
   sky shrines and underground vaults, applied as block overrides while
   chunks generate so they cross chunk borders seamlessly),
+  `trees.lisp` (seed-invented tree species, biome-aware placement),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -96,10 +100,11 @@ sbcl --non-interactive --load tests/run-tests.lisp
 Working: infinite-Y cubic chunks, seed genome (terrain, biomes,
 palette, patterns, flora, sky islands, physics), seed-invented mob
 species with wander/flock/flee/chase behaviour and combat, seeded
-structures (surface, sky and underground), flying + gravity with
+structures (surface, sky and underground), seed-invented trees,
+flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: trees, textures, lighting, inventory, and world persistence
+Next: textures, lighting, inventory, and world persistence
 (player edits currently live only in loaded chunks).
 
 ## License

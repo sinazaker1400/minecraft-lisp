@@ -5,7 +5,7 @@
 
 (asdf:defsystem :minecraft/core
   :name "minecraft-core"
-  :version "0.3.0"
+  :version "0.4.0"
   :author "Sina Zaker"
   :license "MIT"
   :description "Seed-driven infinite-Y voxel world core in Common Lisp"
@@ -15,12 +15,13 @@
                (:file "defs")
                (:file "world-generation")
                (:file "structures")
+               (:file "trees")
                (:file "world-interaction")
                (:file "mobs")))
 
 (asdf:defsystem :minecraft
   :name "minecraft"
-  :version "0.3.0"
+  :version "0.4.0"
   :author "Sina Zaker"
   :license "MIT"
   :description "A Minecraft-like 3D voxel game in Common Lisp"

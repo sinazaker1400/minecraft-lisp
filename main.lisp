@@ -110,6 +110,7 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
   (print-genome *genome*)
   (format t "~&Species in this world:~%")
   (print-species)
+  (print-tree-species)
   (multiple-value-bind (s dist) (nearest-structure 8 8)
     (when s
       (format t "~&Nearest structure: a ~A at (~D, ~D, ~D), ~,0F blocks ~
