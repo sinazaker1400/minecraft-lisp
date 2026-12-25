@@ -299,8 +299,19 @@ night, warmed toward orange near sunrise and sunset."
          (dusk (max 0.0d0 (- 1.0d0 (abs (* 2.5d0 sun-height)))))
          (hue (+ 205.0d0 (genome-palette-shift *genome*)
                  (* -170.0d0 dusk daylight))))
-    (hsv->rgb hue (+ 0.45d0 (* 0.35d0 dusk))
-              (* 0.92d0 (+ 0.08d0 (* 0.92d0 daylight))))))
+    (multiple-value-bind (r g b)
+        (hsv->rgb hue
+                  (* (+ 0.45d0 (* 0.35d0 dusk))
+                     (- 1.0d0 (* 0.6d0 *weather-intensity*)))
+                  (* 0.92d0 (+ 0.08d0 (* 0.92d0 daylight))
+                     (weather-dim)))
+      ;; Dust storms tint the sky toward sand.
+      (if (eq *weather* :dust)
+          (let ((k (* 0.55d0 *weather-intensity*)))
+            (values (+ (* r (- 1.0d0 k)) (* 0.76d0 k))
+                    (+ (* g (- 1.0d0 k)) (* 0.62d0 k))
+                    (+ (* b (- 1.0d0 k)) (* 0.38d0 k))))
+          (values r g b)))))
 
 (defun render-sun-and-moon ()
   "Sun disc by day, moon by night, drawn far away without depth."
@@ -350,6 +361,71 @@ night, warmed toward orange near sunrise and sunset."
                        :rgba :unsigned-byte data :raw t)))
   *block-texture*)
 
+(defparameter *precip-time* 0.0d0)
+
+(defun render-precipitation (player eye-x eye-y eye-z)
+  "Rain streaks, drifting snow, or blowing dust around the player.
+Particle positions are hashed, so no state is kept."
+  (when (and (not (eq *weather* :clear))
+             (> *weather-intensity* 0.03d0))
+    (incf *precip-time* 0.016d0)
+    (let ((count (floor (* 700 *weather-intensity*)))
+          (px (game-player-x player))
+          (py (game-player-y player))
+          (pz (game-player-z player)))
+      (gl:enable :blend)
+      (gl:blend-func :src-alpha :one-minus-src-alpha)
+      (case *weather*
+        (:rain
+         (gl:color 0.65d0 0.75d0 0.95d0 0.55d0)
+         (gl:with-primitives :lines
+           (dotimes (i count)
+             (let* ((ox (- (mod (+ (* (hash-unit-4 *world-seed* i 1 0) 36.0d0)
+                                   (* *precip-time* 3.0d0))
+                                36.0d0) 18.0d0))
+                    (oz (- (* (hash-unit-4 *world-seed* i 2 0) 36.0d0)
+                           18.0d0))
+                    (oy (- 14.0d0
+                           (mod (+ (* (hash-unit-4 *world-seed* i 3 0) 28.0d0)
+                                   (* *precip-time* 22.0d0))
+                                28.0d0)))
+                    (x (+ px ox)) (y (+ py oy)) (z (+ pz oz)))
+               (gl:vertex (- x eye-x) (- y eye-y) (- z eye-z))
+               (gl:vertex (- (+ x 0.06d0) eye-x) (- (- y 0.55d0) eye-y)
+                          (- z eye-z))))))
+        (:snow
+         (gl:color 1.0d0 1.0d0 1.0d0 0.85d0)
+         (gl:with-primitives :points
+           (dotimes (i count)
+             (let* ((ox (- (mod (+ (* (hash-unit-4 *world-seed* i 1 0) 36.0d0)
+                                   (* *precip-time* 1.2d0)
+                                   (* 1.5d0 (sin (+ *precip-time* i))))
+                                36.0d0) 18.0d0))
+                    (oz (- (* (hash-unit-4 *world-seed* i 2 0) 36.0d0)
+                           18.0d0))
+                    (oy (- 14.0d0
+                           (mod (+ (* (hash-unit-4 *world-seed* i 3 0) 28.0d0)
+                                   (* *precip-time* 2.2d0))
+                                28.0d0))))
+               (gl:vertex (- (+ px ox) eye-x) (- (+ py oy) eye-y)
+                          (- (+ pz oz) eye-z))))))
+        (:dust
+         (gl:color 0.80d0 0.66d0 0.42d0 0.5d0)
+         (gl:with-primitives :lines
+           (dotimes (i count)
+             (let* ((ox (- (mod (+ (* (hash-unit-4 *world-seed* i 1 0) 40.0d0)
+                                   (* *precip-time* 16.0d0))
+                                40.0d0) 20.0d0))
+                    (oz (- (* (hash-unit-4 *world-seed* i 2 0) 36.0d0)
+                           18.0d0))
+                    (oy (- (* (hash-unit-4 *world-seed* i 3 0) 16.0d0)
+                           4.0d0))
+                    (x (+ px ox)) (y (+ py oy)) (z (+ pz oz)))
+               (gl:vertex (- x eye-x) (- y eye-y) (- z eye-z))
+               (gl:vertex (- (+ x 0.8d0) eye-x) (- y eye-y)
+                          (- z eye-z)))))))
+      (gl:disable :blend))))
+
 (defun render-scene (player)
   (multiple-value-bind (r g b) (sky-color)
     (gl:clear-color r g b 1.0d0))
@@ -372,6 +448,7 @@ night, warmed toward orange near sunrise and sunset."
                         (game-player-z player) 0.45d0
                         eye-x eye-y eye-z)
     (render-mobs eye-x eye-y eye-z)
+    (render-precipitation player eye-x eye-y eye-z)
     (gl:with-primitives :lines
       (draw-block-outline player eye-x eye-y eye-z)))
   (render-hud player))

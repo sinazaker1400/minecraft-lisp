@@ -98,6 +98,8 @@ Two ASDF systems in `minecraft.asd`:
   `sound.lisp` (procedural synthesis: break/place/hit/eat/craft
   effects, species voices, and a seed-chosen musical scale for
   ambient notes — no audio files),
+  `weather.lisp` (rain, snow and dust storms driven by the genome's
+  storminess and the local biome),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -123,11 +125,11 @@ species with wander/flock/flee/chase behaviour and combat, seeded
 structures (surface, sky and underground), seed-invented trees,
 sky/block lighting with ambient occlusion and a day/night cycle
 (sun, moon, dusk colours, blob shadows), inventory + hotbar HUD
-with hearts and crosshair, procedural seed-painted textures, world persistence, crafting and tools, procedural sound,
-flying + gravity with
+with hearts and crosshair, procedural seed-painted textures, world persistence, crafting and tools, procedural sound, jungle/swamp/mesa/alpine/crystal-deep biomes
+and weather, flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: more biomes and weather
+Next: multiplayer dreaming, or whatever Sina asks for
 (player edits currently live only in loaded chunks).
 
 ## License

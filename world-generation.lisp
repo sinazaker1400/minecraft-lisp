@@ -65,8 +65,14 @@
 (defun biome-at (x y z)
   (let ((temp (temperature-at x y z))
         (hum (humidity-at x z)))
-    (cond ((< temp 0.32d0) :snow)
+    (cond ((< y -80) :crystal-deep)
+          ((and (> y 28) (< temp 0.48d0)) :alpine)
+          ((< temp 0.32d0) :snow)
+          ((and (> temp 0.74d0) (< hum 0.34d0)) :mesa)
           ((and (> temp 0.68d0) (< hum 0.42d0)) :desert)
+          ((and (> temp 0.62d0) (> hum 0.66d0)) :jungle)
+          ((and (> hum 0.68d0) (<= y (+ (genome-sea-level *genome*) 3)))
+           :swamp)
           ((> hum 0.62d0) :forest)
           (t :plains))))
 
@@ -106,14 +112,20 @@ the surface.  Layered in bands so islands keep appearing as you climb."
           (- 0.92d0 (* 0.30d0 (genome-sky-island-density *genome*))))))
 
 (defun flora-p (x z biome)
-  (and (member biome '(:forest :plains))
-       (< (hash-unit-3 (sub-seed *world-seed* +domain-flora+) x z)
-          (* 0.10d0 (genome-flora-density *genome*)))))
+  (let ((factor (case biome
+                  (:jungle 0.35d0) (:swamp 0.28d0) (:forest 0.12d0)
+                  (:plains 0.10d0) (otherwise 0.0d0))))
+    (and (plusp factor)
+         (< (hash-unit-3 (sub-seed *world-seed* +domain-flora+) x z)
+            (* factor (genome-flora-density *genome*))))))
 
 (defun surface-block (y biome)
   (cond ((<= y (genome-sea-level *genome*)) +sand+)
         ((eq biome :desert) +sand+)
+        ((eq biome :mesa) +brick+)
         ((eq biome :snow) +snow+)
+        ((eq biome :alpine) +stone+)
+        ((eq biome :swamp) +dirt+)
         (t +grass+)))
 
 (defun block-at (x y z &optional (height (terrain-height x z)))
@@ -141,9 +153,22 @@ seed; player edits live in chunks on top of this."
        (surface-block y (biome-at x y z)))
       ;; Just under the surface.
       ((> y (- height 4))
-       (if (eq (biome-at x y z) :desert) +sand+ +dirt+))
+       (case (biome-at x y z)
+         (:desert +sand+)
+         ;; Mesa strata: banded brick and sand.
+         (:mesa (if (evenp (floor y 2)) +brick+ +sand+))
+         (:alpine +stone+)
+         (otherwise +dirt+)))
       ;; Underground, forever: caves, lava pockets, deep strata.
       ((lava-pocket-p x y z) +lava+)
+      ;; Crystal deep: glowing clusters stud the cave walls.
+      ((and (< y -80) (cave-p x y z)
+            (> (value-noise-3d (hash64-2 (sub-seed *world-seed*
+                                                   +domain-cave+)
+                                         31)
+                               (* x 0.15d0) (* y 0.15d0) (* z 0.15d0))
+               0.78d0))
+       +glow+)
       ((cave-p x y z) +air+)
       ((< y -48) +deep-stone+)
       (t +stone+))))

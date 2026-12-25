@@ -124,6 +124,17 @@ PITCH scales frequencies (species voices)."
                        (* 0.5d0 (sin (* 4.0d0 pi freq time)))
                        (* 0.25d0 (sin (* 6.0d0 pi freq time))))
              (sin (* pi (min 1.0d0 (* progress 1.15d0)))))))))
+    (:rain
+     ;; One second of filtered noise; queued repeatedly while raining.
+     (let ((smooth 0.0d0))
+       (synth-samples
+        1.0d0
+        (lambda (progress time)
+          (declare (ignore time))
+          (setf smooth (+ (* 0.72d0 smooth)
+                          (* 0.28d0 (noise-at (floor (* progress 22050))
+                                              913))))
+          (* 0.20d0 smooth (sin (* pi progress)))))))
     (:chirp
      ;; Short species call.
      (synth-samples

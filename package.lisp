@@ -12,7 +12,7 @@
    #:genome-gravity #:genome-jump-velocity #:genome-move-speed
    #:genome-mob-speed #:genome-mob-aggression #:genome-mob-flocking
    #:genome-structure-density #:genome-flora-density
-   #:genome-day-length #:genome-night-brightness
+   #:genome-day-length #:genome-night-brightness #:genome-storminess
    #:genome-sky-island-density
    #:print-genome
    ;; World / chunks
@@ -70,6 +70,9 @@
    ;; Procedural sound
    #:+sample-rate+ #:synthesize #:seed-scale #:scale-note
    #:species-voice-pitch
+   ;; Weather
+   #:*weather* #:*weather-intensity* #:reset-weather #:update-weather
+   #:precipitation-kind #:weather-dim
    #:*world-edits* #:*genome-overrides*
    ;; Player / interaction
    #:game-player #:make-game-player

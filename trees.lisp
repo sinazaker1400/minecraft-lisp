@@ -71,10 +71,14 @@ of the seed and cell coordinates."
     (when (> ground (genome-sea-level *genome*))
       (let* ((biome (biome-at ax (1+ ground) az))
              (factor (case biome
+                       (:jungle 1.6d0)
                        (:forest 1.15d0)
+                       (:swamp 0.85d0)
                        (:plains 0.5d0)
                        (:snow 0.45d0)
                        (:desert 0.3d0)
+                       (:mesa 0.08d0)
+                       (:alpine 0.15d0)
                        (otherwise 0.4d0)))
              (probability (min 0.95d0
                                (* factor
@@ -85,17 +89,22 @@ of the seed and cell coordinates."
              :x ax :y (1+ ground) :z az :key key :biome biome
              :shape (cond ((eq biome :desert) :cactus)
                           ((eq biome :snow) :cone)
+                          ((eq biome :swamp) :droopy)
+                          ((eq biome :jungle) :umbrella)
                           ;; An occasional oddball tree.
                           ((< (structure-roll key 3) 0.15d0)
                            (roll-pick key 4
                                       #(:blob :cone :umbrella :column
                                         :droopy)))
                           (t (tree-species-shape species)))
-             :height (if (eq biome :desert)
-                         (roll-int key 5 3 5)
-                         (roll-int key 5
-                                   (tree-species-min-height species)
-                                   (tree-species-max-height species)))
+             :height (cond ((eq biome :desert) (roll-int key 5 3 5))
+                           ((eq biome :jungle)
+                            (+ 3 (roll-int key 5
+                                           (tree-species-min-height species)
+                                           (tree-species-max-height species))))
+                           (t (roll-int key 5
+                                        (tree-species-min-height species)
+                                        (tree-species-max-height species))))
              :radius (max 1 (+ (tree-species-radius species)
                                (roll-int key 6 -1 0)))
              :trunk (tree-species-trunk species)

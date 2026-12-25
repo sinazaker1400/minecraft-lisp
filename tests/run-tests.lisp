@@ -687,6 +687,58 @@
              (big (make-mob-species :size 1.4d0 :pattern 0.5d0)))
          (> (species-voice-pitch small) (species-voice-pitch big))))
 
+;;; Biomes and weather.
+(let ((seen '()))
+  (dolist (seed '(42 123456789 7 2026 99))
+    (reset-world seed)
+    (loop for x from -800 to 800 by 32 do
+      (loop for z from -800 to 800 by 32 do
+        (pushnew (biome-at x (terrain-height x z) z) seen))))
+  (check "many biomes exist across seeds"
+         (and (member :jungle seen) (member :mesa seen)
+              (member :swamp seen) (member :desert seen)
+              (member :snow seen) (member :forest seen))))
+(reset-world 42)
+(check "crystal deep below, alpine high up"
+       (and (eq (biome-at 0 -100 0) :crystal-deep)
+            (eq (biome-at 0 200 0) :alpine)))
+(check "mesa surface is brick, swamp is dirt"
+       (and (= (surface-block 10 :mesa) +brick+)
+            (= (surface-block 10 :swamp) +dirt+)))
+(check "storminess is a genome law with override"
+       (and (<= 0.0d0 (genome-storminess *genome*) 1.0d0)
+            (= (genome-storminess
+                (make-genome-from-seed 42 :storminess 0.9d0))
+               0.9d0)))
+(reset-world 42 :storminess 1.0d0)
+(reset-weather)
+(let ((player (make-game-player :x 8.5d0 :y 20.0d0 :z 8.5d0))
+      (saw-precip nil))
+  (setf *weather-timer* 0.0d0)
+  (dotimes (i 4000)
+    (update-weather 0.5d0 player)
+    (when (not (eq *weather* :clear)) (setf saw-precip t)))
+  (check "stormy world eventually precipitates" saw-precip)
+  (check "intensity stays in range"
+         (<= 0.0d0 *weather-intensity* 1.0d0)))
+(reset-world 42 :storminess 0.0d0)
+(reset-weather)
+(let ((player (make-game-player)))
+  (setf *weather-timer* 0.0d0)
+  (dotimes (i 500) (update-weather 0.5d0 player))
+  (check "calm world stays clear" (eq *weather* :clear)))
+(check "precipitation kind follows biome"
+       (progn (reset-world 7)
+              ;; Find a desert column and check for dust.
+              (let ((found nil))
+                (loop for x from -400 to 400 by 8 while (not found) do
+                  (loop for z from -400 to 400 by 8 while (not found) do
+                    (when (eq (biome-at x (terrain-height x z) z) :desert)
+                      (setf found (eq (precipitation-kind
+                                       x (terrain-height x z) z)
+                                      :dust)))))
+                found)))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))

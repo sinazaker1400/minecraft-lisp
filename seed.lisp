@@ -109,7 +109,9 @@ character, so any text works as a seed too."
   (sky-island-density 0.5d0 :type double-float)
   ;; Day cycle
   (day-length 600.0d0 :type double-float)    ; seconds per full cycle
-  (night-brightness 0.22d0 :type double-float))
+  (night-brightness 0.22d0 :type double-float)
+  ;; Weather
+  (storminess 0.4d0 :type double-float)) ; 0 calm .. 1 tempestuous
 
 (defun genome-param (seed domain index min max)
   "Deterministic parameter in [MIN,MAX] for one subsystem slot."
@@ -144,7 +146,8 @@ Overrides win over seed-derived values."
                  :flora-density     (genome-param s +domain-flora+ 0 0.0d0 1.0d0)
                  :sky-island-density (genome-param s +domain-sky+ 0 0.0d0 1.0d0)
                  :day-length (genome-param s +domain-time+ 0 240.0d0 900.0d0)
-                 :night-brightness (genome-param s +domain-time+ 1 0.12d0 0.35d0))))
+                 :night-brightness (genome-param s +domain-time+ 1 0.12d0 0.35d0)
+                 :storminess (genome-param s +domain-biome+ 2 0.0d0 1.0d0))))
     ;; Overrides first: for duplicate &key arguments the leftmost wins.
     (apply #'%make-world-genome (append overrides derived))))
 
@@ -158,7 +161,7 @@ Overrides win over seed-derived values."
            physics gravity ~,2F, jump ~,1F, move speed ~,1F~%~
            mobs speed x~,2F, aggression ~,2F, flocking ~,2F~%~
            structures ~,2F, flora ~,2F, sky islands ~,2F~%~
-           day length ~,0Fs, night brightness ~,2F~%"
+           day length ~,0Fs, night brightness ~,2F, storminess ~,2F~%"
           (genome-seed genome) (genome-version genome)
           (genome-terrain-amplitude genome) (genome-sea-level genome)
           (genome-cave-threshold genome)
@@ -171,5 +174,6 @@ Overrides win over seed-derived values."
           (genome-mob-flocking genome)
           (genome-structure-density genome) (genome-flora-density genome)
           (genome-sky-island-density genome)
-          (genome-day-length genome) (genome-night-brightness genome))
+          (genome-day-length genome) (genome-night-brightness genome)
+          (genome-storminess genome))
   genome)
