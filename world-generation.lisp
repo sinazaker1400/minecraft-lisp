@@ -148,9 +148,16 @@ seed; player edits live in chunks on top of this."
       ((< y -48) +deep-stone+)
       (t +stone+))))
 
+;; Defined in structures.lisp.
+(declaim (ftype (function (integer integer integer integer) list)
+                structures-overlapping)
+         (ftype (function (t integer integer integer) (or null integer))
+                structure-block))
+
 (defun generate-chunk (chunk)
-  "Fill CHUNK's blocks from the generation function.  Column heights are
-computed once per (x,z) column instead of once per block."
+  "Fill CHUNK's blocks from the generation function, then apply any
+seed-driven structure overrides.  Column heights and candidate
+structures are computed once per chunk instead of once per block."
   (let ((blocks (chunk-blocks chunk))
         (base-x (* (chunk-x chunk) +chunk-size+))
         (base-y (* (chunk-y chunk) +chunk-size+))
@@ -161,12 +168,21 @@ computed once per (x,z) column instead of once per block."
       (dotimes (lz +chunk-size+)
         (setf (aref heights lx lz)
               (terrain-height (+ base-x lx) (+ base-z lz)))))
-    (dotimes (lx +chunk-size+)
-      (dotimes (ly +chunk-size+)
-        (dotimes (lz +chunk-size+)
-          (setf (aref blocks lx ly lz)
-                (block-at (+ base-x lx) (+ base-y ly) (+ base-z lz)
-                          (aref heights lx lz))))))
+    (let ((structures (structures-overlapping
+                       base-x base-z
+                       (+ base-x (1- +chunk-size+))
+                       (+ base-z (1- +chunk-size+)))))
+      (dotimes (lx +chunk-size+)
+        (dotimes (ly +chunk-size+)
+          (dotimes (lz +chunk-size+)
+            (let* ((x (+ base-x lx)) (y (+ base-y ly)) (z (+ base-z lz))
+                   (block (block-at x y z (aref heights lx lz))))
+              (dolist (s structures)
+                (let ((override (structure-block s x y z)))
+                  (when override
+                    (setf block override)
+                    (return))))
+              (setf (aref blocks lx ly lz) block))))))
     (setf (chunk-mesh chunk) nil
           (chunk-needs-update chunk) t)
     chunk))

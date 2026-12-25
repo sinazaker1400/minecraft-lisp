@@ -24,10 +24,15 @@
 (defconstant +deep-stone+ 10)
 (defconstant +ice+ 11)
 (defconstant +plant+ 12)
+;; Structure materials.
+(defconstant +plank+ 13)
+(defconstant +brick+ 14)
+(defconstant +glass+ 15)
+(defconstant +glow+ 16)
 
 (defparameter *block-names*
   #(:air :grass :dirt :stone :sand :water :wood :leaves :snow :lava
-    :deep-stone :ice :plant))
+    :deep-stone :ice :plant :plank :brick :glass :glow))
 
 (defun block-name (block-id)
   (if (<= 0 block-id (1- (length *block-names*)))
@@ -201,7 +206,11 @@ edits until world persistence is implemented."
     (18.0d0 0.95d0 0.95d0)  ; lava
     (260.0d0 0.18d0 0.30d0) ; deep stone
     (200.0d0 0.35d0 0.90d0) ; ice
-    (95.0d0 0.80d0 0.65d0)) ; plant
+    (95.0d0 0.80d0 0.65d0)  ; plant
+    (32.0d0 0.45d0 0.62d0)  ; plank
+    (8.0d0 0.55d0 0.52d0)   ; brick
+    (195.0d0 0.25d0 0.92d0) ; glass
+    (45.0d0 0.90d0 1.0d0))  ; glow
   )
 
 (defun hsv->rgb (h s v)

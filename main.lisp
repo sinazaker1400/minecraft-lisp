@@ -110,6 +110,12 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
   (print-genome *genome*)
   (format t "~&Species in this world:~%")
   (print-species)
+  (multiple-value-bind (s dist) (nearest-structure 8 8)
+    (when s
+      (format t "~&Nearest structure: a ~A at (~D, ~D, ~D), ~,0F blocks ~
+                 from spawn.~%"
+              (structure-kind s) (structure-x s) (structure-y s)
+              (structure-z s) dist)))
   (format t "~&WASD move, mouse look, Space up/jump, Shift down, ~
              F toggle fly/gravity, 1-8 select block, ~
              left click break, right click place, Esc quit.~%")

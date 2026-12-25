@@ -248,6 +248,92 @@
                      60.0d0))
                 *mobs*)))
 
+;;; Structures: placement and shape are a pure function of the seed.
+(reset-world 42 :structure-density 0.0d0)
+(check "zero structure density means no structures"
+       (loop for cx from -5 to 5
+             never (loop for cz from -5 to 5
+                         thereis (structure-in-cell cx cz))))
+(reset-world 42 :structure-density 1.0d0)
+(let ((kinds '()))
+  (loop for cx from -10 to 10 do
+    (loop for cz from -10 to 10 do
+      (let ((s (structure-in-cell cx cz)))
+        (when s (pushnew (structure-kind s) kinds)))))
+  (check "full density fills most cells with every kind"
+         (and (= (length kinds) 6)
+              (> (loop for cx from -10 to 10 sum
+                       (loop for cz from -10 to 10
+                             count (structure-in-cell cx cz)))
+                 300))))
+(let ((a (structure-in-cell 3 -2)))
+  (reset-world 42 :structure-density 1.0d0)
+  (let ((b (structure-in-cell 3 -2)))
+    (check "same seed, same structure in a cell"
+           (and (eq (structure-kind a) (structure-kind b))
+                (= (structure-x a) (structure-x b))
+                (= (structure-y a) (structure-y b))
+                (= (structure-wall a) (structure-wall b)))))
+  (reset-world 43 :structure-density 1.0d0)
+  (check "different seed, different structure layout"
+         (loop for cx from -5 to 5
+               thereis (loop for cz from -5 to 5
+                             for s = (structure-in-cell cx cz)
+                             thereis (and s (not (eq (structure-kind s)
+                                                     :house)))))))
+(reset-world 42 :structure-density 1.0d0)
+(check "shrines float and vaults are buried"
+       (loop for cx from -10 to 10
+             always (loop for cz from -10 to 10
+                          for s = (structure-in-cell cx cz)
+                          always (or (null s)
+                                     (case (structure-kind s)
+                                       (:shrine (> (structure-y s) 48))
+                                       (:vault (< (structure-y s) -32))
+                                       (otherwise t))))))
+(let ((house (loop for cx from -5 to 5
+                   thereis (loop for cz from -5 to 5
+                                 for s = (structure-in-cell cx cz)
+                                 when (and s (eq (structure-kind s) :house))
+                                   return s))))
+  (check "a house exists near spawn at full density" (not (null house)))
+  (when house
+    (ensure-chunks-around
+     (make-game-player :x (float (structure-x house) 1.0d0)
+                       :y (float (structure-y house) 1.0d0)
+                       :z (float (structure-z house) 1.0d0))
+     1)
+    (check "house floor is built in the world"
+           (= (get-block (structure-x house) (structure-y house)
+                         (structure-z house))
+              (structure-floor house)))
+    (check "house interior is hollow"
+           (= (get-block (structure-x house) (+ 2 (structure-y house))
+                         (structure-z house))
+              +air+))
+    (check "house corner post is the accent material"
+           (= (get-block (+ (structure-x house)
+                            (structure-half-width house))
+                         (1+ (structure-y house))
+                         (+ (structure-z house)
+                            (structure-half-depth house)))
+              (structure-accent house)))
+    (check "structure override agrees with generated chunks"
+           (loop for x from (- (structure-x house) 8)
+                   to (+ (structure-x house) 8)
+                 always (loop for z from (- (structure-z house) 8)
+                                to (+ (structure-z house) 8)
+                              always (loop for y from (structure-y house)
+                                             to (+ (structure-y house) 8)
+                                           for override =
+                                             (structure-block house x y z)
+                                           always (or (null override)
+                                                      (= override
+                                                         (get-block
+                                                          x y z)))))))))
+(check "nearest-structure finds something at full density"
+       (not (null (nearest-structure 8 8))))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))

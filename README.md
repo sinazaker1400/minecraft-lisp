@@ -12,8 +12,10 @@ A 3D voxel game inspired by Minecraft, written in Common Lisp
   patterns, flora density, sky-island density, and the physics laws
   (gravity, jump velocity, move speed). Each seed also invents its own
   mob species — name, colours, size, speed, aggression, flocking — and
-  structure density is already derived in the genome, ready for that
-  system. Every law can also be overridden by hand when creating a world.
+  the structures scattered through the world: houses, towers, ruins
+  and gates on the surface, shrines floating in the sky, vaults buried
+  deep underground, each with seed-rolled dimensions, materials and
+  decay. Every law can also be overridden by hand when creating a world.
 
 ## Running
 
@@ -42,8 +44,9 @@ world laws regardless of the seed:
 ```
 
 On startup the game prints the world's genome (terrain, climate,
-palette, physics, mob parameters) and the three species that live in
-it: a ground grazer, a hunter and a flyer, each invented by the seed.
+palette, physics, mob parameters), the three species that live in
+it — a ground grazer, a hunter and a flyer, each invented by the
+seed — and where the nearest structure stands.
 
 ## Controls
 
@@ -68,7 +71,10 @@ Two ASDF systems in `minecraft.asd`:
   the world genome), `defs.lisp` (cubic chunks, world state, seed-driven
   palette/patterns), `world-generation.lisp` (terrain, climate/biomes,
   caves, lava, sky islands — a pure function of seed + coordinates, for
-  any Y), `world-interaction.lisp` (voxel raycast, AABB physics using
+  any Y), `structures.lisp` (seed-placed houses, towers, ruins, gates,
+  sky shrines and underground vaults, applied as block overrides while
+  chunks generate so they cross chunk borders seamlessly),
+  `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
 * `:minecraft` — the playable game: `input.lisp`, `opengl-setup.lisp`,
@@ -89,11 +95,12 @@ sbcl --non-interactive --load tests/run-tests.lisp
 
 Working: infinite-Y cubic chunks, seed genome (terrain, biomes,
 palette, patterns, flora, sky islands, physics), seed-invented mob
-species with wander/flock/flee/chase behaviour and combat, flying +
-gravity with collision, break/place with raycast, visible-face meshing.
+species with wander/flock/flee/chase behaviour and combat, seeded
+structures (surface, sky and underground), flying + gravity with
+collision, break/place with raycast, visible-face meshing.
 
-Next: seeded structures, trees, textures, lighting, inventory, and
-world persistence (player edits currently live only in loaded chunks).
+Next: trees, textures, lighting, inventory, and world persistence
+(player edits currently live only in loaded chunks).
 
 ## License
 

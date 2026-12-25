@@ -18,6 +18,7 @@
    #:+chunk-size+
    #:+air+ #:+grass+ #:+dirt+ #:+stone+ #:+sand+ #:+water+ #:+wood+
    #:+leaves+ #:+snow+ #:+lava+ #:+deep-stone+ #:+ice+ #:+plant+
+   #:+plank+ #:+brick+ #:+glass+ #:+glow+
    #:*world* #:*world-seed* #:*genome* #:*chunk-radius*
    #:reset-world
    #:chunk #:make-chunk #:chunk-x #:chunk-y #:chunk-z #:chunk-blocks
@@ -28,6 +29,13 @@
    #:ensure-chunks-around
    ;; Generation
    #:terrain-height #:temperature-at #:humidity-at #:biome-at #:block-at
+   ;; Structures
+   #:world-structure #:structure-kind #:structure-x #:structure-y #:structure-z
+   #:structure-half-width #:structure-half-depth #:structure-height
+   #:structure-wall #:structure-accent #:structure-roof #:structure-floor
+   #:structure-decay #:structure-door-side
+   #:structure-in-cell #:structures-overlapping #:nearest-structure
+   #:structure-block #:structure-block-at
    ;; Player / interaction
    #:game-player #:make-game-player
    #:game-player-x #:game-player-y #:game-player-z
