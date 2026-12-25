@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Minecraft Lisp — نسخه موبایل</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#79a6ff;font-family:Tahoma,Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-size:22px;text-shadow:0 0 3px #000;pointer-events:none;z-index:5}
+  #hud{position:fixed;top:8px;right:10px;color:#fff;text-shadow:0 1px 3px #000;font-size:13px;z-index:6;pointer-events:none;line-height:1.7}
+  #hotbar{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:3px;z-index:6;direction:ltr}
+  .slot{width:40px;height:40px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.35);border-radius:6px;position:relative;color:#fff;font-size:11px}
+  .slot.sel{border-color:#fff;background:rgba(255,255,255,.25)}
+  .slot canvas{width:100%;height:100%;image-rendering:pixelated;border-radius:4px}
+  .slot b{position:absolute;bottom:0;right:3px;text-shadow:0 1px 2px #000}
+  .btn{position:fixed;z-index:7;width:62px;height:62px;border-radius:50%;border:2px solid rgba(255,255,255,.5);
+       background:rgba(0,0,0,.35);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center}
+  .btn:active{background:rgba(255,255,255,.35)}
+  #btnBreak{left:14px;bottom:120px}
+  #btnPlace{left:88px;bottom:74px}
+  #btnJump{right:14px;bottom:120px}
+  #btnDown{right:88px;bottom:74px}
+  #btnFly{right:14px;bottom:196px;width:52px;height:52px;font-size:13px}
+  #joy{position:fixed;right:22px;bottom:64px;width:120px;height:120px;border-radius:50%;z-index:6;
+       background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);display:none}
+  #stick{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.45)}
+  /* joystick on the right for RTL comfort; look-drag on the left half */
+  #menu{position:fixed;inset:0;z-index:20;background:linear-gradient(#5b8def,#9fc5ff 60%,#7a5a36);
+        display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:20px}
+  #menu h1{margin:0;font-size:30px;text-shadow:0 2px 0 #2d4d1f,0 4px 8px rgba(0,0,0,.4)}
+  #menu p{margin:0;max-width:420px;line-height:1.9;font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+  #seed{font-size:20px;padding:10px 14px;border-radius:10px;border:none;text-align:center;width:220px;direction:ltr}
+  #start{font-size:20px;padding:12px 42px;border-radius:12px;border:none;background:#4c9a2a;color:#fff;
+         box-shadow:0 4px 0 #2d5c17;cursor:pointer}
+  #start:active{transform:translateY(3px);box-shadow:0 1px 0 #2d5c17}
+  .row{display:flex;gap:8px}
+  .chip{padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.5);font-size:14px;direction:ltr}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="cross">+</div>
+<div id="hud"></div>
+<div id="hotbar"></div>
+<div id="joy"><div id="stick"></div></div>
+<button class="btn" id="btnBreak" title="شکستن">⛏</button>
+<button class="btn" id="btnPlace" title="گذاشتن">🧱</button>
+<button class="btn" id="btnJump" title="پرش / بالا">⬆</button>
+<button class="btn" id="btnDown" title="پایین">⬇</button>
+<button class="btn" id="btnFly" title="پرواز">پرواز</button>
+<div id="menu">
+  <h1>⛏ Minecraft Lisp</h1>
+  <p>دنیای مکعبی بدون سقف و کف؛ seed تعیین می‌کنه بیوم‌ها، رنگ‌ها، گرانش، گونه‌های ماب و آب‌وهوا چطور باشن.
+     جوی‌استیک سمت راست برای حرکت، کشیدن انگشت روی نیمه چپ صفحه برای نگاه کردن.</p>
+  <input id="seed" value="42" inputmode="numeric" aria-label="seed">
+  <div class="row">
+    <button class="chip" data-seed="42">42</button>
+    <button class="chip" data-seed="123456789">123456789</button>
+    <button class="chip" data-seed="7">7</button>
+    <button class="chip" data-seed="2026">2026</button>
+  </div>
+  <button id="start">شروع بازی ▶</button>
+  <p style="font-size:12px">نسخه سبک موبایل از بازی اصلی Common Lisp — روی گوشی‌های ضعیف‌تر هم روان اجرا می‌شه. پیشرفتت روی همین گوشی ذخیره می‌شه.</p>
+</div>
+<script>
+"use strict";
+/* ============ Seed genome (mirrors the Lisp version's ideas) ============ */
+function xmur3(str){let h=1779033703^str.length;for(let i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19}return()=>{h=Math.imul(h^(h>>>16),2246822507);h=Math.imul(h^(h>>>13),3266489909);return(h^=h>>>16)>>>0}}
+function mulberry32(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let SEED=42, genome=null, species=[];
+function param(domain,index,min,max){const r=mulberry32((SEED^Math.imul(domain+1,2654435761)^Math.imul(index+1,40503))>>>0);r();return min+(max-min)*r()}
+function makeGenome(seedStr){
+  SEED=xmur3(String(seedStr))();
+  genome={
+    amp:param(1,0,10,26), scale:param(1,1,0.008,0.02), sea:Math.round(param(1,2,-2,4)),
+    tempOff:param(2,0,-0.25,0.25), humOff:param(2,1,-0.25,0.25),
+    palette:param(3,0,0,360), gravity:param(5,0,6,16), jump:param(5,1,7,11),
+    speed:param(5,2,4.5,7), flora:param(8,0,0,1), sky:param(9,0,0,1),
+    dayLen:param(10,0,240,900), night:param(10,1,0.12,0.35),
+    storm:param(2,2,0,1), mobAggro:param(6,1,0,1)
+  };
+  const syll=["ix","or","ba","zu","ka","mo","xi","ra","tu","ne"];
+  species=[0,1,2].map(i=>{
+    const r=mulberry32((SEED^Math.imul(777+i,99991))>>>0);
+    let name="";const n=2+Math.floor(r()*2);
+    for(let k=0;k<n;k++)name+=syll[Math.floor(r()*syll.length)];
+    return{name:name[0].toUpperCase()+name.slice(1),
+      hue:r()*360, accent:r()*360, size:0.7+r()*0.7,
+      aggro:i===1?Math.min(1,genome.mobAggro+0.45):genome.mobAggro*r()*0.6,
+      fly:i===2, speed:1.6+r()*1.6, health:i===1?16:10};
+  });
+}
+/* ============ Noise / world generation ============ */
+function hash2(x,z,salt){let h=(SEED^Math.imul(x,374761393)^Math.imul(z,668265263)^Math.imul(salt||0,2246822519))>>>0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296}
+function hash3(x,y,z,salt){let h=(SEED^Math.imul(x,374761393)^Math.imul(y,2246822519)^Math.imul(z,668265263)^Math.imul(salt||0,3266489917))>>>0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296}
+function vnoise(x,z,salt){const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;
+  const u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);
+  return hash2(xi,zi,salt)*(1-u)*(1-v)+hash2(xi+1,zi,salt)*u*(1-v)+hash2(xi,zi+1,salt)*(1-u)*v+hash2(xi+1,zi+1,salt)*u*v}
+function fbm(x,z,salt,oct){let a=0.5,s=0,n=0;for(let i=0;i<oct;i++){s+=a*vnoise(x,z,salt+i*17);n+=a;x*=2.03;z*=2.03;a*=0.5}return s/n}
+function noise3(x,y,z,salt){const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z),xf=x-xi,yf=y-yi,zf=z-zi;
+  const u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf),w=zf*zf*(3-2*zf);let s=0;
+  for(let dx=0;dx<2;dx++)for(let dy=0;dy<2;dy++)for(let dz=0;dz<2;dz++)
+    s+=hash3(xi+dx,yi+dy,zi+dz,salt)*(dx?u:1-u)*(dy?v:1-v)*(dz?w:1-w);
+  return s}
+const AIR=0,GRASS=1,DIRT=2,STONE=3,SAND=4,WATER=5,WOOD=6,LEAVES=7,SNOW=8,LAVA=9,DEEP=10,ICE=11,PLANT=12,PLANK=13,BRICK=14,GLASS=15,GLOW=16,TORCH=17;
+const SOLID=new Set([GRASS,DIRT,STONE,SAND,WOOD,LEAVES,SNOW,DEEP,ICE,PLANK,BRICK,GLASS,GLOW]);
+const heightCache=new Map();
+function terrainHeight(x,z){
+  const k=x+","+z;let h=heightCache.get(k);
+  if(h===undefined){
+    const c=fbm(x*genome.scale*0.35,z*genome.scale*0.35,11,3);
+    const d=fbm(x*genome.scale,z*genome.scale,16,4);
+    h=Math.round(6+(c-0.5)*2*genome.amp+(d-0.5)*genome.amp*0.6);
+    if(heightCache.size>30000)heightCache.clear();
+    heightCache.set(k,h);
+  }
+  return h;
+}
+function temperature(x,y,z){return fbm(x*0.004,z*0.004,21,3)+genome.tempOff-Math.max(0,y-24)*0.008+Math.max(0,-40-y)*0.006}
+function humidity(x,z){return fbm(x*0.005,z*0.005,98,3)+genome.humOff}
+function biomeAt(x,y,z){const t=temperature(x,y,z),h=humidity(x,z);
+  if(y<-80)return"crystal"; if(y>28&&t<0.48)return"alpine"; if(t<0.32)return"snow";
+  if(t>0.74&&h<0.34)return"mesa"; if(t>0.68&&h<0.42)return"desert";
+  if(t>0.62&&h>0.66)return"jungle"; if(h>0.68&&y<=genome.sea+3)return"swamp";
+  if(h>0.62)return"forest"; return"plains"}
+function skyIsland(x,y,z){if(y<=48)return false;
+  const band=Math.abs(Math.sin(y*0.045));
+  return noise3(x*0.045,y*0.045,z*0.045,55)*(0.35+0.65*band)>0.92-0.3*genome.sky}
+const treeCache=new Map();
+function treeAt(cx,cz){ // one candidate tree per 8x8 cell
+  const ck=cx+","+cz;
+  if(treeCache.has(ck))return treeCache.get(ck);
+  const t=treeAtUncached(cx,cz);
+  if(treeCache.size>8000)treeCache.clear();
+  treeCache.set(ck,t);return t;
+}
+function treeAtUncached(cx,cz){
+  const ax=cx*8+2+Math.floor(hash2(cx,cz,301)*4), az=cz*8+2+Math.floor(hash2(cx,cz,302)*4);
+  const ground=terrainHeight(ax,az); if(ground<=genome.sea)return null;
+  const biome=biomeAt(ax,ground+1,az);
+  const factor={jungle:1.6,forest:1.15,swamp:0.85,plains:0.5,snow:0.45,desert:0.3,mesa:0.08,alpine:0.15}[biome]||0.4;
+  if(hash2(cx,cz,303)>Math.min(0.95,factor*genome.flora))return null;
+  return{x:ax,z:az,ground,biome,h:biome==="desert"?3+Math.floor(hash2(cx,cz,304)*3)
+        :4+Math.floor(hash2(cx,cz,304)*(biome==="jungle"?7:4)),r:2};
+}
+function treeBlock(x,y,z){
+  for(let cx=Math.floor((x-2)/8);cx<=Math.floor((x+2)/8);cx++)
+  for(let cz=Math.floor((z-2)/8);cz<=Math.floor((z+2)/8);cz++){
+    const t=treeAt(cx,cz); if(!t)continue;
+    const dx=x-t.x,dz=z-t.z,top=t.ground+t.h;
+    if(t.biome==="desert"){ if(dx===0&&dz===0&&y>t.ground&&y<=top)return LEAVES;
+      if(y===top+1&&dx===0&&dz===0)return GLOW; continue; }
+    if(dx===0&&dz===0&&y>t.ground&&y<=top)return WOOD;
+    if(y>top-2&&y<=top+1&&Math.abs(dx)<=t.r&&Math.abs(dz)<=t.r){
+      const corner=Math.abs(dx)===t.r&&Math.abs(dz)===t.r;
+      if(corner&&(y===top+1||hash3(x,y,z,305)<0.5))continue;
+      if(hash3(x,y,z,306)>0.93)return GLOW;
+      return t.biome==="snow"&&y===top+1?SNOW:LEAVES;
+    }
+  }
+  return null;
+}
+function structureBlock(x,y,z){ // a house/tower in some 48x48 cells
+  const cx=Math.floor(x/48),cz=Math.floor(z/48);
+  if(hash2(cx,cz,401)>0.55)return null;
+  const ax=cx*48+10+Math.floor(hash2(cx,cz,402)*24), az=cz*48+10+Math.floor(hash2(cx,cz,403)*24);
+  const base=terrainHeight(ax,az), w=3+Math.floor(hash2(cx,cz,404)*3), tower=hash2(cx,cz,405)>0.7;
+  const h=tower?10:4, dx=x-ax,dz=z-az;
+  if(Math.abs(dx)>w||Math.abs(dz)>w||y<base||y>base+h+2)return null;
+  const wall=Math.abs(dx)===w||Math.abs(dz)===w;
+  if(y===base)return PLANK;
+  if(y===base+h+1)return Math.abs(dx)<=w&&Math.abs(dz)<=w?PLANK:null;
+  if(y===base+h+2)return dx===0&&dz===0?GLOW:null;
+  if(wall){
+    if(dx===0&&dz===w&&y<=base+2)return AIR; // door
+    if(y===base+2&&(dx===0||dz===0))return GLASS;
+    return tower?BRICK:PLANK;
+  }
+  return AIR;
+}
+function blockAt(x,y,z){
+  const height=terrainHeight(x,z), sea=genome.sea;
+  if(y>height){
+    if(skyIsland(x,y,z))return skyIsland(x,y+1,z)?(temperature(x,y,z)<0.32?SNOW:STONE)
+                                              :(temperature(x,y,z)<0.32?SNOW:GRASS);
+    if(y<70&&y>sea-2){
+      const sb=structureBlock(x,y,z); if(sb!==null)return sb;
+      if(y<height+14){const tb=treeBlock(x,y,z); if(tb!==null)return tb;}
+    }
+    if(y<=sea)return y===sea&&temperature(x,y,z)<0.30?ICE:WATER;
+    if(y===height+1&&y>sea){const b=biomeAt(x,y,z);
+      const f={jungle:0.35,swamp:0.28,forest:0.12,plains:0.10}[b]||0;
+      if(hash2(x,z,501)<f*genome.flora)return PLANT;}
+    return AIR;
+  }
+  if(y===height){const b=biomeAt(x,y,z);
+    if(y<=sea)return SAND;
+    return{desert:SAND,mesa:BRICK,snow:SNOW,alpine:STONE,swamp:DIRT}[b]||GRASS;}
+  if(y>height-4){const b=biomeAt(x,y,z);
+    if(b==="desert")return SAND; if(b==="mesa")return Math.floor(y/2)%2===0?BRICK:SAND;
+    if(b==="alpine")return STONE; return DIRT;}
+  if(y<-56&&noise3(x*0.06,y*0.06,z*0.06,66)>0.80)return LAVA;
+  if(noise3(x*0.09,y*0.09,z*0.09,60)>0.70){
+    if(y<-80&&noise3(x*0.15,y*0.15,z*0.15,67)>0.78)return GLOW;
+    return AIR;
+  }
+  return y<-48?DEEP:STONE;
+}
+/* edits + chunk cache */
+const edits=new Map(); const ekey=(x,y,z)=>x+","+y+","+z;
+function getBlock(x,y,z){const e=edits.get(ekey(x,y,z));return e===undefined?blockAt(x,y,z):e}
+function setBlock(x,y,z,b){edits.set(ekey(x,y,z),b);dirtyAround(x,y,z);saveSoon()}
+/* ============ Procedural texture atlas ============ */
+const BASE_HSV={1:[110,.65,.55],2:[28,.55,.42],3:[0,0,.52],4:[46,.45,.85],5:[212,.75,.85],
+6:[26,.6,.35],7:[125,.7,.42],8:[210,.08,.96],9:[18,.95,.95],10:[260,.18,.3],11:[200,.35,.9],
+12:[95,.8,.65],13:[32,.45,.62],14:[8,.55,.52],15:[195,.25,.92],16:[45,.9,1],17:[38,.85,.95]};
+function hsv(h,s,v){h=((h%360)+360)%360/60;const c=v*s,x=c*(1-Math.abs(h%2-1)),m=v-c;
+  const t=[[c,x,0],[x,c,0],[0,c,x],[0,x,c],[x,0,c],[c,0,x]][Math.floor(h)%6];
+  return[t[0]+m,t[1]+m,t[2]+m]}
+function blockRGB(b){const base=BASE_HSV[b]||[0,0,.5];return hsv(base[0]+genome.palette,base[1],base[2])}
+/* tiles: 0 grassTop 1 grassSide 2 dirt 3 stone 4 sand 5 water 6 bark 7 rings 8 leaves
+   9 snow 10 lava 11 deep 12 ice 13 plant 14 plank 15 brick 16 glass 17 glow 18 torch */
+function tileFor(b,face){
+  if(b===GRASS)return face===4?0:face===5?2:1;
+  if(b===WOOD)return face>=4?7:6;
+  return{2:2,3:3,4:4,5:5,7:8,8:9,9:10,10:11,11:12,12:13,13:14,14:15,15:16,16:17,17:18}[b]??3;
+}
+function makeAtlas(){
+  const cv=document.createElement("canvas");cv.width=128;cv.height=64;
+  const ctx=cv.getContext("2d"),img=ctx.createImageData(128,64);
+  const tileBlock=[GRASS,GRASS,DIRT,STONE,SAND,WATER,WOOD,WOOD,LEAVES,SNOW,LAVA,DEEP,ICE,PLANT,PLANK,BRICK,GLASS,GLOW,TORCH];
+  for(let tile=0;tile<32;tile++){
+    const ox=(tile%8)*16,oy=Math.floor(tile/8)*16;
+    for(let py=0;py<16;py++)for(let px=0;px<16;px++){
+      let block=tileBlock[tile]||STONE;
+      const n=hash3(tile,px,py,900);
+      let bright=0.82+0.36*n, alpha=255;
+      if(tile===1)block=py<3+hash3(tile,px,99,900)*3?GRASS:DIRT;
+      if(tile===5){alpha=190;if((py+Math.floor(2*Math.sin(px*0.8)))%5===0)bright*=1.35}
+      if(tile===6)bright*=px%4===0?0.55:px%4===2?1.15:0.9;
+      if(tile===7){const d=Math.hypot(px-7.5,py-7.5);bright*=Math.floor(d)%2===0?1.12:0.72}
+      if(tile===8)bright=n<0.16?0.35:n>0.88?1.3:bright;
+      if(tile===10)bright=hash3(tile,px>>1,py>>1,901)<0.45?0.22:1+0.5*n;
+      if(tile===11&&(px+2*py)%11===0&&n>0.4)bright=1.9;
+      if(tile===12){alpha=225;if((px+py)%9===0)bright=1.25}
+      if(tile===14){if(py%4===0)bright=0.45;else if((px===1||px===14)&&py%4===2)bright=0.35}
+      if(tile===15)bright=(py%4===0||(px+(Math.floor(py/4)%2?4:0))%8===0)?1.65:bright;
+      if(tile===16){alpha=(px===0||py===0||px===15||py===15)?220:Math.abs(px-py-4)<2?150:70;bright=1.05}
+      if(tile===17)bright=0.95+0.45*hash3(tile,px>>2,py>>2,902)+(n>0.93?0.6:0);
+      if(tile===18){if(px>=5&&px<=10&&py<=5)bright=1.1+0.4*n;
+        else if(px>=7&&px<=8&&py>5){block=WOOD;bright=0.9}else bright=0.12}
+      const[r,g,b]=blockRGB(block),i=((oy+py)*128+ox+px)*4;
+      img.data[i]=Math.min(255,255*r*bright);img.data[i+1]=Math.min(255,255*g*bright);
+      img.data[i+2]=Math.min(255,255*b*bright);img.data[i+3]=alpha;
+    }
+  }
+  ctx.putImageData(img,0,0);return cv;
+}
+/* ============ WebGL ============ */
+const canvas=document.getElementById("gl");
+const gl=canvas.getContext("webgl",{antialias:false,powerPreference:"low-power"});
+if(!gl)document.getElementById("menu").innerHTML="<h1>WebGL پشتیبانی نمی‌شه</h1><p>مرورگرت WebGL نداره؛ با کروم امتحان کن.</p>";
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s}
+const prog=gl.createProgram();
+gl.attachShader(prog,shader(gl.VERTEX_SHADER,
+ "attribute vec3 p;attribute vec2 uv;attribute float sh;uniform mat4 mvp;varying vec2 vUv;varying float vSh;varying float vDist;"+
+ "void main(){vUv=uv;vSh=sh;vec4 wp=mvp*vec4(p,1.0);vDist=-wp.z;gl_Position=wp;}"));
+gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,
+ "precision mediump float;uniform sampler2D tex;uniform float bright;uniform vec3 fogColor;uniform float fogDist;"+
+ "varying vec2 vUv;varying float vSh;varying float vDist;"+
+ "void main(){vec4 c=texture2D(tex,vUv);if(c.a<0.05)discard;"+
+ "float f=clamp(vDist/fogDist,0.0,1.0);vec3 col=mix(c.rgb*vSh*bright,fogColor,f*f);"+
+ "gl_FragColor=vec4(col,c.a);}"));
+gl.linkProgram(prog);gl.useProgram(prog);
+const aP=gl.getAttribLocation(prog,"p"),aUv=gl.getAttribLocation(prog,"uv"),aSh=gl.getAttribLocation(prog,"sh");
+const uMvp=gl.getUniformLocation(prog,"mvp"),uBright=gl.getUniformLocation(prog,"bright"),
+      uFog=gl.getUniformLocation(prog,"fogColor"),uFogD=gl.getUniformLocation(prog,"fogDist");
+let atlasCanvas=null,atlasTex=null;
+function uploadAtlas(){
+  atlasCanvas=makeAtlas();
+  if(atlasTex)gl.deleteTexture(atlasTex);
+  atlasTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,atlasTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlasCanvas);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+}
+/* chunk meshing: 16^3 cubic chunks, radius 2 x/z, 1 y */
+const CS=16,RX=2,RY=1;
+const chunks=new Map();const ckey=(x,y,z)=>x+","+y+","+z;
+const FACES=[
+ {n:[1,0,0],c:[[1,0,1],[1,0,0],[1,1,0],[1,1,1]],sh:0.8},
+ {n:[-1,0,0],c:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]],sh:0.8},
+ {n:[0,0,1],c:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]],sh:0.68},
+ {n:[0,0,-1],c:[[1,0,0],[0,0,0],[0,1,0],[1,1,0]],sh:0.68},
+ {n:[0,1,0],c:[[0,1,1],[1,1,1],[1,1,0],[0,1,0]],sh:1.0},
+ {n:[0,-1,0],c:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]],sh:0.55}];
+function buildChunk(cx,cy,cz){
+  const pos=[],uv=[],sh=[];
+  const N=CS+2,blocks=new Uint8Array(N*N*N);
+  for(let y=-1;y<=CS;y++)for(let z=-1;z<=CS;z++)for(let x=-1;x<=CS;x++)
+    blocks[(y+1)*N*N+(z+1)*N+(x+1)]=getBlock(cx*CS+x,cy*CS+y,cz*CS+z);
+  const at=(x,y,z)=>blocks[(y+1)*N*N+(z+1)*N+(x+1)];
+  for(let y=0;y<CS;y++)for(let z=0;z<CS;z++)for(let x=0;x<CS;x++){
+    const wx=cx*CS+x,wy=cy*CS+y,wz=cz*CS+z,b=at(x,y,z);
+    if(b===AIR)continue;
+    for(let f=0;f<6;f++){
+      const[nx,ny,nz]=FACES[f].n,nb=at(x+nx,y+ny,z+nz);
+      if(SOLID.has(nb)&&nb!==GLASS&&nb!==ICE)continue;
+      if(nb===b&&(b===WATER||b===GLASS||b===ICE))continue;
+      const tile=tileFor(b,f),col=tile%8,row=Math.floor(tile/8);
+      const glow=(b===GLOW||b===TORCH||b===LAVA)?1.25:1;
+      const idx=[0,1,2,0,2,3];
+      for(const i of idx){
+        const c=FACES[f].c[i];
+        pos.push(wx+c[0],wy+c[1],wz+c[2]);
+        const u=nx!==0?c[2]:c[0], v=ny!==0?c[2]:c[1];
+        uv.push((col*16+0.5+u*15)/128,1-(row*16+0.5+(1-v)*15)/64);
+        sh.push(FACES[f].sh*glow);
+      }
+    }
+  }
+  const key=ckey(cx,cy,cz),old=chunks.get(key);
+  if(old){gl.deleteBuffer(old.pb);gl.deleteBuffer(old.ub);gl.deleteBuffer(old.sb)}
+  const mk=(arr)=>{const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);return buf};
+  chunks.set(key,{pb:mk(pos),ub:mk(uv),sb:mk(sh),count:pos.length/3});
+}
+const dirty=new Set();
+function dirtyAround(x,y,z){
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++)
+    dirty.add(ckey(Math.floor(x/CS)+dx,Math.floor(y/CS)+dy,Math.floor(z/CS)+dz));
+}
+let lastChunkKey="";
+function ensureChunks(px,py,pz,budget){
+  const pcx=Math.floor(px/CS),pcy=Math.floor(py/CS),pcz=Math.floor(pz/CS);
+  const key=ckey(pcx,pcy,pcz);
+  if(key!==lastChunkKey){lastChunkKey=key;
+    for(const k of[...chunks.keys()]){
+      const[cx,cy,cz]=k.split(",").map(Number);
+      if(Math.abs(cx-pcx)>RX||Math.abs(cy-pcy)>RY||Math.abs(cz-pcz)>RX){
+        const c=chunks.get(k);gl.deleteBuffer(c.pb);gl.deleteBuffer(c.ub);gl.deleteBuffer(c.sb);
+        chunks.delete(k);
+      }
+    }
+  }
+  let built=0;
+  const offsets=[];
+  for(let dx=-RX;dx<=RX;dx++)for(let dz=-RX;dz<=RX;dz++)for(let dy=-RY;dy<=RY;dy++)
+    offsets.push([dx*dx+dz*dz+dy*dy*4,dx,dy,dz]);
+  offsets.sort((a,b)=>a[0]-b[0]);
+  for(const[,dx,dy,dz]of offsets){
+    if(built>=budget)break;
+    const k=ckey(pcx+dx,pcy+dy,pcz+dz);
+    if(!chunks.has(k)||dirty.has(k)){
+      buildChunk(pcx+dx,pcy+dy,pcz+dz);dirty.delete(k);built++;
+    }
+  }
+  for(const k of[...dirty]){if(chunks.has(k)&&built<budget){
+    const[cx,cy,cz]=k.split(",").map(Number);buildChunk(cx,cy,cz);dirty.delete(k);built++;}}
+}
+/* matrices */
+function perspective(fov,asp,n,f){const t=1/Math.tan(fov/2),m=new Float32Array(16);
+  m[0]=t/asp;m[5]=t;m[10]=(f+n)/(n-f);m[11]=-1;m[14]=2*f*n/(n-f);return m}
+function viewMatrix(px,py,pz,yaw,pitch){
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  // R = Rx(pitch) * Ry(yaw), then translate by -eye; column-major
+  const m=new Float32Array(16);
+  m[0]=cy;m[1]=sp*sy;m[2]=-cp*sy;
+  m[4]=0;m[5]=cp;m[6]=sp;
+  m[8]=sy;m[9]=-sp*cy;m[10]=cp*cy;
+  m[12]=-(m[0]*px+m[4]*py+m[8]*pz);
+  m[13]=-(m[1]*px+m[5]*py+m[9]*pz);
+  m[14]=-(m[2]*px+m[6]*py+m[10]*pz);
+  m[15]=1;return m;
+}
+function mul(a,b){const o=new Float32Array(16);
+  for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s}
+  return o}
+/* ============ Player / game state ============ */
+const player={x:8.5,y:30,z:8.5,yaw:0,pitch:-0.15,vy:0,fly:true,health:20,sel:0};
+let inventory=[],mobs=[],timeOfDay=0.06,weather="clear",weatherI=0,weatherTimer=50,playing=false,seedStr="42";
+const HOTBAR=[DIRT,WOOD,STONE,PLANK,GLOW,TORCH,BRICK,GLASS,SAND];
+function resetInventory(){inventory=HOTBAR.map((b,i)=>({b,n:[32,16,16,8,4,4,0,0,0][i]}))}
+function spawnMobs(){
+  mobs=[];
+  for(let i=0;i<10;i++){
+    const sp=species[i%3],a=Math.random()*Math.PI*2,d=10+Math.random()*14;
+    const x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;
+    mobs.push({sp,x,z,y:sp.fly?player.y+6:terrainHeight(Math.floor(x),Math.floor(z))+1,
+      vy:0,heading:Math.random()*Math.PI*2,timer:Math.random()*3,health:sp.health,flash:0,cool:0});
+  }
+}
+function collides(px,py,pz){
+  const r=0.32,h=1.8;
+  for(let x=Math.floor(px-r);x<=Math.floor(px+r);x++)
+  for(let y=Math.floor(py);y<=Math.floor(py+h);y++)
+  for(let z=Math.floor(pz-r);z<=Math.floor(pz+r);z++)
+    if(SOLID.has(getBlock(x,y,z)))return true;
+  return false;
+}
+function moveAxis(axis,amount){
+  if(amount===0)return;
+  const old=player[axis];player[axis]+=amount;
+  if(collides(player.x,player.y,player.z)){player[axis]=old;if(axis==="y")player.vy=0}
+}
+function raycast(maxDist){
+  const cp=Math.cos(player.pitch),sp=Math.sin(player.pitch);
+  const dx=-Math.sin(player.yaw)*cp,dy=sp,dz=-Math.cos(player.yaw)*cp;
+  let x=player.x,y=player.y+1.62,z=player.z;
+  let bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z);
+  const stepX=dx>0?1:-1,stepY=dy>0?1:-1,stepZ=dz>0?1:-1;
+  const tdX=Math.abs(1/(dx||1e-9)),tdY=Math.abs(1/(dy||1e-9)),tdZ=Math.abs(1/(dz||1e-9));
+  let tmX=((dx>0?bx+1-x:x-bx))*tdX,tmY=((dy>0?by+1-y:y-by))*tdY,tmZ=((dz>0?bz+1-z:z-bz))*tdZ;
+  let nx=0,ny=0,nz=0,t=0;
+  for(let i=0;i<128;i++){
+    if(tmX<tmY&&tmX<tmZ){bx+=stepX;t=tmX;tmX+=tdX;nx=-stepX;ny=0;nz=0}
+    else if(tmY<tmZ){by+=stepY;t=tmY;tmY+=tdY;nx=0;ny=-stepY;nz=0}
+    else{bz+=stepZ;t=tmZ;tmZ+=tdZ;nx=0;ny=0;nz=-stepZ}
+    if(t>maxDist)return null;
+    const b=getBlock(bx,by,bz);
+    if(b!==AIR&&b!==WATER)return{x:bx,y:by,z:bz,nx,ny,nz,b,dist:t};
+  }
+  return null;
+}
+const DROP={1:DIRT,7:PLANT};
+function breakBlock(){
+  // hit a mob first if close in front
+  const cp=Math.cos(player.pitch);
+  const fx=-Math.sin(player.yaw)*cp,fy=Math.sin(player.pitch),fz=-Math.cos(player.yaw)*cp;
+  for(const m of mobs){
+    const dx=m.x-player.x,dy=(m.y+0.6)-(player.y+1.62),dz=m.z-player.z;
+    const d=Math.hypot(dx,dy,dz);
+    if(d<4&&(dx*fx+dy*fy+dz*fz)/Math.max(d,0.01)>0.85){
+      m.health-=5;m.flash=0.2;beep(500*m.sp.size,0.12,"square",0.05);
+      m.x+=fx*0.8;m.z+=fz*0.8;
+      if(m.health<=0){addItem(PLANT,1);beep(300,0.3,"sine",0.07);
+        mobs.splice(mobs.indexOf(m),1);setTimeout(spawnOne,3000)}
+      return;
+    }
+  }
+  const hit=raycast(8);if(!hit)return;
+  setBlock(hit.x,hit.y,hit.z,AIR);beep(140,0.09,"sawtooth",0.05);
+  const drop=DROP[hit.b]!==undefined?DROP[hit.b]:hit.b;
+  if(drop!==AIR&&drop!==WATER&&drop!==LAVA)addItem(drop,1);
+}
+function addItem(b,n){
+  const slot=inventory.find(s=>s.b===b);
+  if(slot)slot.n+=n; else{const empty=inventory.find(s=>s.n===0);if(empty){empty.b=b;empty.n=n}}
+  renderHotbar();
+}
+function placeBlock(){
+  const hit=raycast(8);if(!hit)return;
+  const slot=inventory[player.sel];
+  if(!slot||slot.n<=0)return;
+  const x=hit.x+hit.nx,y=hit.y+hit.ny,z=hit.z+hit.nz;
+  const cur=getBlock(x,y,z);
+  if(cur!==AIR&&cur!==WATER&&cur!==PLANT)return;
+  setBlock(x,y,z,slot.b);slot.n--;renderHotbar();beep(220,0.08,"sine",0.06);
+}
+function spawnOne(){
+  const sp=species[Math.floor(Math.random()*3)],a=Math.random()*Math.PI*2;
+  const x=player.x+Math.cos(a)*16,z=player.z+Math.sin(a)*16;
+  mobs.push({sp,x,z,y:sp.fly?player.y+6:terrainHeight(Math.floor(x),Math.floor(z))+1,
+    vy:0,heading:Math.random()*Math.PI*2,timer:2,health:sp.health,flash:0,cool:0});
+}
+/* ============ Sound (WebAudio synth) ============ */
+let audioCtx=null;
+function beep(freq,dur,type,vol){
+  try{
+    if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type=type||"sine";o.frequency.value=freq;
+    g.gain.setValueAtTime(vol||0.05,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+dur);
+    o.connect(g).connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+dur);
+  }catch(e){}
+}
+/* ============ Persistence (localStorage) ============ */
+let saveTimer=null;
+function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(save,1500)}
+function save(){
+  try{localStorage.setItem("minecraft-lisp-"+seedStr,JSON.stringify({
+    edits:[...edits.entries()],player:{x:player.x,y:player.y,z:player.z,yaw:player.yaw,pitch:player.pitch,health:player.health},
+    inventory,timeOfDay}))}catch(e){}
+}
+function load(){
+  try{const raw=localStorage.getItem("minecraft-lisp-"+seedStr);if(!raw)return false;
+    const d=JSON.parse(raw);
+    edits.clear();for(const[k,v]of d.edits)edits.set(k,v);
+    Object.assign(player,d.player);inventory=d.inventory;timeOfDay=d.timeOfDay??0.06;
+    return true}catch(e){return false}
+}
+/* ============ UI ============ */
+const hotbarEl=document.getElementById("hotbar"),hudEl=document.getElementById("hud");
+function renderHotbar(){
+  hotbarEl.innerHTML="";
+  inventory.forEach((s,i)=>{
+    const d=document.createElement("div");d.className="slot"+(i===player.sel?" sel":"");
+    if(s.n>0&&atlasCanvas){
+      const c=document.createElement("canvas");c.width=c.height=16;
+      const tile=tileFor(s.b,2);
+      c.getContext("2d").drawImage(atlasCanvas,(tile%8)*16,Math.floor(tile/8)*16,16,16,0,0,16,16);
+      d.appendChild(c);
+      const b=document.createElement("b");b.textContent=s.n;d.appendChild(b);
+    }
+    d.addEventListener("touchstart",e=>{e.preventDefault();player.sel=i;renderHotbar()},{passive:false});
+    d.addEventListener("click",()=>{player.sel=i;renderHotbar()});
+    hotbarEl.appendChild(d);
+  });
+}
+/* touch controls */
+const joy=document.getElementById("joy"),stick=document.getElementById("stick");
+let joyVec={x:0,y:0},joyId=null,lookId=null,lookLast=null,btnState={jump:false,down:false};
+function bindBtn(id,on,off){
+  const el=document.getElementById(id);
+  el.addEventListener("touchstart",e=>{e.preventDefault();on()},{passive:false});
+  el.addEventListener("touchend",e=>{e.preventDefault();off&&off()},{passive:false});
+  el.addEventListener("mousedown",e=>{e.preventDefault();on()});
+  el.addEventListener("mouseup",()=>off&&off());
+}
+bindBtn("btnBreak",breakBlock);bindBtn("btnPlace",placeBlock);
+bindBtn("btnJump",()=>btnState.jump=true,()=>btnState.jump=false);
+bindBtn("btnDown",()=>btnState.down=true,()=>btnState.down=false);
+bindBtn("btnFly",()=>{player.fly=!player.fly;player.vy=0;
+  document.getElementById("btnFly").textContent=player.fly?"پرواز ✓":"پرواز"});
+joy.style.display="block";
+canvas.addEventListener("touchstart",e=>{
+  for(const t of e.changedTouches){
+    const r=joy.getBoundingClientRect();
+    if(t.clientX>r.left-30&&t.clientX<r.right+30&&t.clientY>r.top-30&&t.clientY<r.bottom+30&&joyId===null)
+      joyId=t.identifier;
+    else if(lookId===null){lookId=t.identifier;lookLast={x:t.clientX,y:t.clientY}}
+  }
+  e.preventDefault();
+},{passive:false});
+canvas.addEventListener("touchmove",e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===joyId){
+      const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+      let dx=(t.clientX-cx)/45,dy=(t.clientY-cy)/45;
+      const len=Math.hypot(dx,dy);if(len>1){dx/=len;dy/=len}
+      joyVec={x:dx,y:dy};
+      stick.style.left=(35+dx*32)+"px";stick.style.top=(35+dy*32)+"px";
+    }else if(t.identifier===lookId&&lookLast){
+      player.yaw-=(t.clientX-lookLast.x)*0.005;
+      player.pitch-=(t.clientY-lookLast.y)*0.005;
+      player.pitch=Math.max(-1.5,Math.min(1.5,player.pitch));
+      lookLast={x:t.clientX,y:t.clientY};
+    }
+  }
+  e.preventDefault();
+},{passive:false});
+function touchEnd(e){
+  for(const t of e.changedTouches){
+    if(t.identifier===joyId){joyId=null;joyVec={x:0,y:0};stick.style.left="35px";stick.style.top="35px"}
+    if(t.identifier===lookId){lookId=null;lookLast=null}
+  }
+}
+canvas.addEventListener("touchend",touchEnd);canvas.addEventListener("touchcancel",touchEnd);
+/* mouse/keyboard for desktop testing */
+let mouseDown=false,keys={};
+canvas.addEventListener("mousedown",e=>{mouseDown=true;lookLast={x:e.clientX,y:e.clientY}});
+window.addEventListener("mouseup",()=>mouseDown=false);
+window.addEventListener("mousemove",e=>{if(!mouseDown||!playing)return;
+  player.yaw-=(e.clientX-lookLast.x)*0.005;player.pitch-=(e.clientY-lookLast.y)*0.005;
+  player.pitch=Math.max(-1.5,Math.min(1.5,player.pitch));lookLast={x:e.clientX,y:e.clientY}});
+window.addEventListener("keydown",e=>{keys[e.code]=true;
+  if(e.code.startsWith("Digit")){const i=+e.code.slice(5)-1;if(i>=0&&i<9){player.sel=i;renderHotbar()}}});
+window.addEventListener("keyup",e=>keys[e.code]=false);
+/* ============ Mobs rendering (colored cubes via atlas tint) ============ */
+const mobBuf=gl.createBuffer(),mobUv=gl.createBuffer(),mobSh=gl.createBuffer();
+function drawBox(cx,cy,cz,w,h,d,tile,shade){
+  const pos=[],uv=[],sh=[],col=tile%8,row=Math.floor(tile/8);
+  for(let f=0;f<6;f++)for(const i of[0,1,2,0,2,3]){
+    const c=FACES[f].c[i];
+    pos.push(cx+(c[0]-0.5)*w,cy+c[1]*h,cz+(c[2]-0.5)*d);
+    uv.push((col*16+8)/128,1-(row*16+8)/64);sh.push(shade*FACES[f].sh);
+  }
+  const up=(buf,arr)=>{gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.DYNAMIC_DRAW)};
+  up(mobBuf,pos);gl.enableVertexAttribArray(aP);gl.vertexAttribPointer(aP,3,gl.FLOAT,false,0,0);
+  up(mobUv,uv);gl.enableVertexAttribArray(aUv);gl.vertexAttribPointer(aUv,2,gl.FLOAT,false,0,0);
+  up(mobSh,sh);gl.enableVertexAttribArray(aSh);gl.vertexAttribPointer(aSh,1,gl.FLOAT,false,0,0);
+  gl.drawArrays(gl.TRIANGLES,0,36);
+}
+/* ============ Main loop ============ */
+let lastT=0;
+function frame(t){
+  requestAnimationFrame(frame);
+  if(!playing)return;
+  const dt=Math.min(0.05,(t-lastT)/1000||0.016);lastT=t;
+  timeOfDay=(timeOfDay+dt/genome.dayLen)%1;
+  /* weather */
+  weatherTimer-=dt;
+  if(weatherTimer<=0){
+    weatherTimer=40+Math.random()*80;
+    weather=weather==="clear"?(Math.random()<genome.storm*0.85?
+      (temperature(player.x,player.y,player.z)<0.34?"snow":"rain"):"clear"):"clear";
+  }
+  weatherI+=((weather==="clear"?0:1)-weatherI)*Math.min(1,dt*0.3);
+  /* movement */
+  let mx=joyVec.x,mz=joyVec.y;
+  if(keys.KeyW)mz-=1;if(keys.KeyS)mz+=1;if(keys.KeyA)mx-=1;if(keys.KeyD)mx+=1;
+  const len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len}
+  const sp=genome.speed*(player.fly?1.8:1);
+  const sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);
+  moveAxis("x",(mx*cos+mz*sin)*sp*dt);
+  moveAxis("z",(mx*sin+mz*cos)*sp*dt);
+  if(player.fly){
+    if(btnState.jump||keys.Space)moveAxis("y",sp*0.9*dt);
+    if(btnState.down||keys.ShiftLeft)moveAxis("y",-sp*0.9*dt);
+  }else{
+    player.vy-=genome.gravity*dt;
+    const before=player.y;
+    moveAxis("y",player.vy*dt);
+    if((btnState.jump||keys.Space)&&Math.abs(player.y-before)<0.001&&player.vy<=0)
+      player.vy=genome.jump;
+  }
+  /* mobs */
+  for(const m of mobs){
+    m.timer-=dt;m.flash=Math.max(0,m.flash-dt);m.cool-=dt;
+    const dx=player.x-m.x,dz=player.z-m.z,dist=Math.hypot(dx,dz);
+    let heading=m.heading,speed=m.sp.speed*0.5;
+    if(m.sp.aggro>0.55&&dist<16){heading=Math.atan2(dx,dz);speed=m.sp.speed}
+    else if(m.sp.aggro<0.2&&dist<6){heading=Math.atan2(-dx,-dz);speed=m.sp.speed}
+    else if(m.timer<=0){m.timer=2+Math.random()*3;m.heading=Math.random()*Math.PI*2}
+    m.x+=Math.sin(heading)*speed*dt;m.z+=Math.cos(heading)*speed*dt;
+    if(m.sp.fly){m.y+=Math.sin(t/600+m.x)*dt*1.2;
+      m.y=Math.max(terrainHeight(Math.floor(m.x),Math.floor(m.z))+2,m.y)}
+    else{const g=terrainHeight(Math.floor(m.x),Math.floor(m.z))+1;
+      m.vy-=genome.gravity*dt;m.y+=m.vy*dt;if(m.y<g){m.y=g;m.vy=0}}
+    if(dist<1.4&&Math.abs(player.y-m.y)<2&&m.sp.aggro>0.55&&m.cool<=0){
+      m.cool=1;player.health-=2;beep(160,0.2,"sine",0.08);
+      if(player.health<=0){player.health=20;player.x=8.5;player.z=8.5;
+        player.y=terrainHeight(8,8)+3;spawnMobs()}
+    }
+  }
+  ensureChunks(player.x,player.y,player.z,3);
+  /* render */
+  const dpr=Math.min(window.devicePixelRatio||1,1.5);
+  const W=Math.floor(innerWidth*dpr),H=Math.floor(innerHeight*dpr);
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+  gl.viewport(0,0,W,H);
+  const daylight=Math.max(genome.night,Math.min(1,0.5+Math.sin(timeOfDay*Math.PI*2)*1.4));
+  const dim=1-0.45*weatherI;
+  const sky=hsv(205+genome.palette,0.45*(1-0.6*weatherI),0.92*(0.08+0.92*daylight)*dim);
+  gl.clearColor(sky[0],sky[1],sky[2],1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  const eyeY=player.y+1.62;
+  const mvp=mul(perspective(1.25,W/H,0.1,220),viewMatrix(player.x,eyeY,player.z,player.yaw,player.pitch));
+  gl.uniformMatrix4fv(uMvp,false,mvp);
+  gl.uniform1f(uBright,Math.max(0.25,daylight)*dim+0.15);
+  gl.uniform3f(uFog,sky[0],sky[1],sky[2]);
+  gl.uniform1f(uFogD,weather==="clear"?90:45);
+  gl.bindTexture(gl.TEXTURE_2D,atlasTex);
+  for(const c of chunks.values()){
+    gl.bindBuffer(gl.ARRAY_BUFFER,c.pb);gl.enableVertexAttribArray(aP);
+    gl.vertexAttribPointer(aP,3,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,c.ub);gl.enableVertexAttribArray(aUv);
+    gl.vertexAttribPointer(aUv,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,c.sb);gl.enableVertexAttribArray(aSh);
+    gl.vertexAttribPointer(aSh,1,gl.FLOAT,false,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,c.count);
+  }
+  for(const m of mobs){
+    const s=m.sp.size,shade=m.flash>0?2.2:1.15;
+    drawBox(m.x,m.y,m.z,0.9*s,0.65*s,1.2*s,8,shade);           // body (leaf tile tint)
+    drawBox(m.x,m.y+0.6*s,m.z+0.55*s,0.55*s,0.5*s,0.55*s,17,shade); // head (glow tile)
+    if(m.sp.fly){const flap=Math.sin(t/90)*0.3;
+      drawBox(m.x-0.8*s,m.y+0.55*s+flap,m.z,0.9*s,0.06,0.6*s,16,1.1);
+      drawBox(m.x+0.8*s,m.y+0.55*s-flap,m.z,0.9*s,0.06,0.6*s,16,1.1);}
+  }
+  const biomeFa={plains:"دشت",forest:"جنگل",desert:"بیابون",snow:"برفی",jungle:"جنگل انبوه",
+    swamp:"باتلاق",mesa:"مسا",alpine:"آلپاین",crystal:"ژرفای کریستالی"};
+  hudEl.innerHTML="❤ "+Math.ceil(player.health)+" &nbsp; seed "+seedStr+
+    "<br>بیوم: "+(biomeFa[biomeAt(Math.floor(player.x),Math.floor(player.y),Math.floor(player.z))]||"")+
+    " &nbsp; ارتفاع: "+Math.floor(player.y)+
+    (weather!=="clear"?"<br>"+(weather==="rain"?"🌧 بارون":"🌨 برف"):"")+
+    "<br>گونه‌ها: "+species.map(s=>s.name).join("، ");
+}
+/* ============ Start ============ */
+document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{
+  document.getElementById("seed").value=c.dataset.seed});
+document.getElementById("start").onclick=()=>{
+  seedStr=document.getElementById("seed").value.trim()||"42";
+  makeGenome(seedStr);uploadAtlas();
+  edits.clear();chunks.clear();lastChunkKey="";heightCache.clear();treeCache.clear();
+  resetInventory();
+  player.x=8.5;player.z=8.5;player.y=terrainHeight(8,8)+3;player.health=20;player.fly=true;
+  timeOfDay=0.06;
+  const loaded=load();
+  renderHotbar();spawnMobs();
+  document.getElementById("menu").style.display="none";
+  document.getElementById("btnFly").textContent="پرواز ✓";
+  playing=true;lastT=performance.now();
+  ensureChunks(player.x,player.y,player.z,14);
+  if(loaded)hudEl.textContent="سیو قبلی لود شد";
+  beep(660,0.15,"sine",0.05);
+};
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

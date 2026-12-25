@@ -20,6 +20,13 @@ A 3D voxel game inspired by Minecraft, written in Common Lisp
   snowy biomes grow conifers. Every law can also be overridden by
   hand when creating a world.
 
+## Mobile / web edition
+
+`web/index.html` is a self-contained, touch-first port of the game
+(seed genome, biomes, mobs, weather, hotbar, localStorage saves)
+that runs in a phone browser — no install.  Open the file or serve
+the folder with any static host.
+
 ## Running
 
 You need SBCL, Quicklisp, SDL2 and OpenGL. On Guix:
