@@ -84,6 +84,13 @@
                       :initial-element +air+))
   ;; List of visible faces, built by the renderer: (x y z face r g b)
   (mesh nil)
+  ;; Light fields (0-15), recomputed by lighting.lisp when meshing.
+  (sky-light (make-array (list +chunk-size+ +chunk-size+ +chunk-size+)
+                         :element-type '(unsigned-byte 8)
+                         :initial-element 0))
+  (block-light (make-array (list +chunk-size+ +chunk-size+ +chunk-size+)
+                           :element-type '(unsigned-byte 8)
+                           :initial-element 0))
   ;; OpenGL display list id for the mesh, or NIL (renderer-owned).
   (display-list nil)
   (needs-update t))
@@ -158,11 +165,13 @@ needed, and mark affected chunk meshes for rebuild."
          (lz (world->local z)))
     (setf (aref (chunk-blocks chunk) lx ly lz) block-id
           (chunk-needs-update chunk) t)
-    ;; A block on a chunk border also changes the neighbour's mesh.
-    (when (or (zerop lx) (= lx (1- +chunk-size+))
-              (zerop ly) (= ly (1- +chunk-size+))
-              (zerop lz) (= lz (1- +chunk-size+)))
-      (mark-neighbours-dirty cx cy cz))
+    ;; Light from an edit reaches into neighbouring chunks, so rebuild
+    ;; the whole 3x3x3 neighbourhood, not just border neighbours.
+    (loop for dx from -1 to 1 do
+      (loop for dy from -1 to 1 do
+        (loop for dz from -1 to 1 do
+          (let ((n (find-chunk (+ cx dx) (+ cy dy) (+ cz dz))))
+            (when n (setf (chunk-needs-update n) t))))))
     block-id))
 
 (defun ensure-chunks-around (player &optional (radius *chunk-radius*))

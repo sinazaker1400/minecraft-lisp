@@ -403,6 +403,72 @@
                                              thereis (= (get-block x y z)
                                                         +leaves+)))))))
 
+;;; Lighting: sky light, block light, occlusion, day cycle.
+(reset-world 42)
+(ensure-chunks-around (make-game-player :x 8.5d0 :y 20.0d0 :z 8.5d0) 1)
+(maphash (lambda (k c) (declare (ignore k)) (compute-chunk-lighting c))
+         *world*)
+(check "open sky has full sky light"
+       (= (get-light 8 (+ 5 (terrain-height 8 8)) 8) 15))
+(check "deep underground has no sky light"
+       (zerop (get-light 8 -40 8)))
+;; A sealed room: no sky light, glow pools and fades with distance.
+(reset-world 42)
+(loop for x from -3 to 3 do
+  (loop for z from -3 to 3 do
+    (set-block x 100 z +stone+)
+    (set-block x 105 z +stone+)
+    (loop for y from 101 to 104 do (set-block x y z +air+))))
+(loop for x from -3 to 3 do
+  (loop for y from 101 to 104 do
+    (set-block x y -3 +stone+) (set-block x y 3 +stone+)))
+(loop for z from -3 to 3 do
+  (loop for y from 101 to 104 do
+    (set-block -3 y z +stone+) (set-block 3 y z +stone+)))
+(set-block 0 102 0 +glow+)
+(compute-chunk-lighting (find-chunk 0 6 0))
+(check "sealed room has no sky light" (zerop (get-light 2 102 0)))
+(check "glow lights its neighbours"
+       (>= (nth-value 1 (get-light 1 102 0)) 12))
+(check "block light fades with distance"
+       (> (nth-value 1 (get-light 1 102 0))
+          (nth-value 1 (get-light 2 102 2))))
+(check "walls block light"
+       (zerop (nth-value 1 (get-light 2 102 5))))
+(check "emitters and opacity are sane"
+       (and (= (block-emission +glow+) 14)
+            (= (block-emission +stone+) 0)
+            (= (block-opacity +stone+) 15)
+            (< (block-opacity +leaves+) (block-opacity +stone+))))
+(check "noon is brighter than midnight"
+       (> (daylight-brightness 0.25d0) (daylight-brightness 0.75d0)))
+(check "night brightness comes from the genome"
+       (< (abs (- (daylight-brightness 0.75d0)
+                  (genome-night-brightness *genome*)))
+          0.05d0))
+(let ((*time-of-day* 0.99d0))
+  (advance-time (* 0.02d0 (genome-day-length *genome*)))
+  (check "time wraps around the day" (< *time-of-day* 0.1d0)))
+(check "day length is seed-derived and playable"
+       (<= 240.0d0 (genome-day-length (make-genome-from-seed 42)) 900.0d0))
+;; Ambient occlusion: open vertex 3, cornered vertex less.
+(reset-world 42)
+(loop for x from -2 to 2 do
+  (loop for z from -2 to 2 do
+    (loop for y from 99 to 103 do (set-block x y z +air+))))
+(set-block 0 100 0 +stone+)
+(check "open vertex has no occlusion"
+       (= (vertex-ao 0 100 0 '(0 1 0) '(1 0 0) '(0 0 1)) 3))
+(set-block 1 101 0 +stone+)
+(set-block 0 101 1 +stone+)
+(check "cornered vertex is occluded"
+       (= (vertex-ao 0 100 0 '(0 1 0) '(1 0 0) '(0 0 1)) 0))
+(check "brightness combines sky and block light"
+       (let ((*time-of-day* 0.25d0))
+         (and (> (light-brightness 15 0) (light-brightness 0 0))
+              (> (light-brightness 0 14) (light-brightness 0 0))
+              (<= (light-brightness 15 15) 1.0d0))))
+
 (format t "~&~D checks, ~D failures~%" *checks* *failures*)
 #+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
 #-sbcl (when (plusp *failures*) (error "Tests failed"))

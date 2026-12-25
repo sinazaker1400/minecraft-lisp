@@ -36,6 +36,13 @@
   (note-key scancode t)
   (case scancode
     (:scancode-escape (setf *running* nil))
+    (:scancode-t
+     (setf *time-of-day* 0.02d0)
+     (maphash (lambda (key chunk)
+                (declare (ignore key))
+                (setf (chunk-needs-update chunk) t))
+              *world*)
+     (format t "~&Sunrise.~%"))
     (:scancode-f
      (setf (game-player-flying *game-player*)
            (not (game-player-flying *game-player*))
@@ -71,6 +78,12 @@
 
 (defun game-frame ()
   (let ((dt (frame-dt)))
+    (when (advance-time dt)
+      ;; Daylight stepped: rebake chunk colours for the new sun level.
+      (maphash (lambda (key chunk)
+                 (declare (ignore key))
+                 (setf (chunk-needs-update chunk) t))
+               *world*))
     (update-player-input *game-player* dt)
     (update-mobs dt *game-player*)
     (incf *mob-spawn-timer* dt)
@@ -102,6 +115,7 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
     (destructuring-bind (&key (width 1280) (height 720) genome-overrides)
         args
   (apply #'reset-world seed genome-overrides)
+  (setf *time-of-day* 0.06d0)
   (clear-mobs)
   (setf *game-player* (spawn-player)
         *running* t
@@ -118,7 +132,7 @@ string, default 12345).  Keyword arguments: :WIDTH, :HEIGHT and
               (structure-kind s) (structure-x s) (structure-y s)
               (structure-z s) dist)))
   (format t "~&WASD move, mouse look, Space up/jump, Shift down, ~
-             F toggle fly/gravity, 1-8 select block, ~
+             F toggle fly/gravity, T sunrise, 1-8 select block, ~
              left click break, right click place, Esc quit.~%")
   (sdl2:with-init (:video)
     (unwind-protect

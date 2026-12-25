@@ -2,9 +2,11 @@
 
 ;;;; Rendering.  Each chunk builds a mesh of only its visible faces
 ;;;; (a face is visible when the neighbouring block is not solid), with
-;;;; per-face colours baked in from the seed palette/pattern.  Meshes are
-;;;; rebuilt only when a chunk changes.  Vertices are emitted relative to
-;;;; the player's eye, so float precision never degrades with altitude.
+;;;; colours from the seed palette/pattern and per-vertex sky/block
+;;;; light plus ambient occlusion baked in.  Meshes are rebuilt when a
+;;;; chunk changes or the daylight level steps.  Vertices are emitted
+;;;; relative to the player's eye, so float precision never degrades
+;;;; with altitude.
 
 (defparameter *faces*
   ;; normal        shade  corners (counter-clockwise seen from outside)
@@ -19,7 +21,21 @@
   (and (not (solid-block-p neighbour-id))
        (/= neighbour-id block-id)))
 
+(defun face-tangents (normal corner)
+  "The two in-plane axis steps toward CORNER of a face with NORMAL,
+for ambient occlusion sampling."
+  (let ((axes (loop for axis from 0 to 2
+                    unless (/= (nth axis normal) 0)
+                      collect axis)))
+    (mapcar (lambda (axis)
+              (let ((step (list 0 0 0)))
+                (setf (nth axis step)
+                      (if (= (nth axis corner) 1) 1 -1))
+                step))
+            axes)))
+
 (defun build-chunk-mesh (chunk)
+  (compute-chunk-lighting chunk)
   (let ((blocks (chunk-blocks chunk))
         (base-x (* (chunk-x chunk) +chunk-size+))
         (base-y (* (chunk-y chunk) +chunk-size+))
@@ -48,10 +64,24 @@
                     (when (face-visible-p block-id neighbour)
                       (multiple-value-bind (r g b)
                           (get-block-color block-id wx wy wz)
-                        (let ((shade (second face)))
-                          (push (list wx wy wz f
-                                      (* r shade) (* g shade) (* b shade))
-                                mesh))))))))))))
+                        (multiple-value-bind (sky block-light)
+                            (get-light (+ wx (first n))
+                                       (+ wy (second n))
+                                       (+ wz (third n)))
+                          ;; Emitters light their own faces fully.
+                          (setf block-light
+                                (max block-light
+                                     (block-emission block-id)))
+                          (let ((vertices
+                                  (mapcar
+                                   (lambda (corner)
+                                     (destructuring-bind (ta tb)
+                                         (face-tangents n corner)
+                                       (list sky block-light
+                                             (vertex-ao wx wy wz n ta tb))))
+                                   (third face))))
+                            (push (list wx wy wz f r g b vertices)
+                                  mesh)))))))))))))
     (setf (chunk-mesh chunk) mesh
           (chunk-needs-update chunk) nil)
     mesh))
@@ -74,7 +104,9 @@
 (defun compile-chunk-display-list (chunk)
   "Bake the chunk mesh into an OpenGL display list with vertices relative
 to the chunk origin, so per-frame rendering is one glCallList per chunk
-instead of tens of thousands of immediate-mode vertices."
+instead of tens of thousands of immediate-mode vertices.  Final vertex
+colours combine palette, directional shade, sky/block light at the
+current time of day, and ambient occlusion."
   (when (chunk-display-list chunk)
     (gl:delete-lists (chunk-display-list chunk) 1))
   (let ((id (gl:gen-lists 1))
@@ -84,10 +116,24 @@ instead of tens of thousands of immediate-mode vertices."
     (gl:new-list id :compile)
     (gl:with-primitives :triangles
       (dolist (face (chunk-mesh chunk))
-        (destructuring-bind (wx wy wz f r g b) face
-          (gl:color r g b)
-          (let ((corners (third (aref *faces* f))))
-            (dolist (i '(0 1 2 0 2 3))
+        (destructuring-bind (wx wy wz f r g b vertices) face
+          (let* ((corners (third (aref *faces* f)))
+                 (shade (second (aref *faces* f)))
+                 ;; Flip the quad diagonal toward the brighter pair of
+                 ;; corners so AO interpolates without a crease.
+                 (ao (mapcar #'third vertices))
+                 (order (if (> (+ (nth 0 ao) (nth 2 ao))
+                               (+ (nth 1 ao) (nth 3 ao)))
+                            '(0 1 2 0 2 3)
+                            '(1 2 3 1 3 0))))
+            (dolist (i order)
+              (destructuring-bind (sky block-light vertex-ao)
+                  (nth i vertices)
+                (let ((brightness (* shade
+                                     (light-brightness sky block-light)
+                                     (ao-brightness vertex-ao))))
+                  (gl:color (* r brightness) (* g brightness)
+                            (* b brightness))))
               (let ((c (nth i corners)))
                 (gl:vertex (- (+ wx (first c)) base-x)
                            (- (+ wy (second c)) base-y)
@@ -147,13 +193,17 @@ instead of tens of thousands of immediate-mode vertices."
   (let* ((sp (mob-species mob))
          (size (mob-species-size sp))
          (hurt (plusp (mob-hurt-timer mob))))
+    (multiple-value-bind (sky block-light)
+        (get-light (floor (mob-x mob)) (floor (mob-y mob))
+                   (floor (mob-z mob)))
+      (let ((light (light-brightness sky block-light)))
     (multiple-value-bind (r g b)
         (hsv->rgb (+ (mob-species-hue sp) (genome-palette-shift *genome*))
-                  0.55d0 0.75d0)
+                  0.55d0 (* 0.75d0 light))
       (multiple-value-bind (ar ag ab)
           (hsv->rgb (+ (mob-species-accent-hue sp)
                        (genome-palette-shift *genome*))
-                    0.70d0 0.85d0)
+                    0.70d0 (* 0.85d0 light))
         (when hurt
           (setf r 1.0d0 g 0.25d0 b 0.25d0))
         (gl:push-matrix)
@@ -198,24 +248,100 @@ instead of tens of thousands of immediate-mode vertices."
                               (* 0.18d0 size) (* 0.36d0 size)
                               (* 0.18d0 size)
                               r g b)))))
-        (gl:pop-matrix)))))
+        (gl:pop-matrix)))))))
+
+(defun render-blob-shadow (x y z radius eye-x eye-y eye-z)
+  "Soft dark disc on the ground below a creature, fading with height."
+  (let ((ground (loop for gy from (floor y) downto (- (floor y) 16)
+                      when (solid-block-p (get-block (floor x) gy (floor z)))
+                        return gy)))
+    (when ground
+      (let* ((height (- y (1+ ground)))
+             (alpha (* 0.38d0 (max 0.0d0 (- 1.0d0 (/ height 16.0d0)))))
+             (cy (+ ground 1.02d0)))
+        (when (plusp alpha)
+          (gl:enable :blend)
+          (gl:blend-func :src-alpha :one-minus-src-alpha)
+          (gl:depth-mask nil)
+          (gl:color 0.0d0 0.0d0 0.0d0 alpha)
+          (gl:with-primitives :triangle-fan
+            (gl:vertex (- x eye-x) (- cy eye-y) (- z eye-z))
+            (dotimes (i 13)
+              (let ((angle (* i (/ (* 2.0d0 pi) 12))))
+                (gl:vertex (- (+ x (* radius (cos angle))) eye-x)
+                           (- cy eye-y)
+                           (- (+ z (* radius (sin angle))) eye-z)))))
+          (gl:depth-mask t)
+          (gl:disable :blend))))))
 
 (defun render-mobs (eye-x eye-y eye-z)
   (dolist (mob *mobs*)
+    (render-blob-shadow (mob-x mob) (mob-y mob) (mob-z mob)
+                        (* 0.55d0 (mob-species-size (mob-species mob)))
+                        eye-x eye-y eye-z)
     (render-mob mob eye-x eye-y eye-z)))
 
+(defun sky-color ()
+  "Clear colour for the current time: seed palette hue, darkened at
+night, warmed toward orange near sunrise and sunset."
+  (let* ((daylight (daylight-brightness))
+         (sun-height (sin (* 2.0d0 pi *time-of-day*)))
+         (dusk (max 0.0d0 (- 1.0d0 (abs (* 2.5d0 sun-height)))))
+         (hue (+ 205.0d0 (genome-palette-shift *genome*)
+                 (* -170.0d0 dusk daylight))))
+    (hsv->rgb hue (+ 0.45d0 (* 0.35d0 dusk))
+              (* 0.92d0 (+ 0.08d0 (* 0.92d0 daylight))))))
+
+(defun render-sun-and-moon ()
+  "Sun disc by day, moon by night, drawn far away without depth."
+  (multiple-value-bind (dx dy dz) (sun-direction)
+    (let* ((len (sqrt (+ (* dx dx) (* dy dy) (* dz dz))))
+           (dx (/ dx len)) (dy (/ dy len)) (dz (/ dz len))
+           ;; Billboard axes perpendicular to the sun direction.
+           (rx (- dz)) (rz dx)
+           (rlen (max 0.001d0 (sqrt (+ (* rx rx) (* rz rz)))))
+           (rx (/ rx rlen)) (rz (/ rz rlen))
+           (ux (* (- dy) rz)) (uy (- (* dz rx) (* dx rz)))
+           (uz (* dy rx)))
+      (flet ((disc (sign radius r g b)
+               (let ((cx (* sign dx 320.0d0))
+                     (cy (* sign dy 320.0d0))
+                     (cz (* sign dz 320.0d0)))
+                 (gl:color r g b)
+                 (gl:with-primitives :triangle-fan
+                   (gl:vertex cx cy cz)
+                   (dotimes (i 17)
+                     (let ((angle (* i (/ (* 2.0d0 pi) 16))))
+                       (gl:vertex
+                        (+ cx (* radius (+ (* (cos angle) rx)
+                                           (* (sin angle) ux))))
+                        (+ cy (* radius (sin angle) uy))
+                        (+ cz (* radius (+ (* (cos angle) rz)
+                                           (* (sin angle) uz)))))))))))
+        (gl:disable :depth-test)
+        (gl:disable :cull-face)
+        (when (> dy -0.15d0)
+          (disc 1.0d0 26.0d0 1.0d0 0.92d0 0.65d0))
+        (when (< dy 0.15d0)
+          (disc -1.0d0 16.0d0 0.85d0 0.88d0 0.95d0))
+        (gl:enable :cull-face)
+        (gl:enable :depth-test)))))
+
 (defun render-scene (player)
-  (multiple-value-bind (r g b)
-      (hsv->rgb (+ 205.0d0 (genome-palette-shift *genome*)) 0.45d0 0.92d0)
+  (multiple-value-bind (r g b) (sky-color)
     (gl:clear-color r g b 1.0d0))
   (gl:clear :color-buffer-bit :depth-buffer-bit)
   (cleanup-display-lists)
   (setup-camera player)
+  (render-sun-and-moon)
   (multiple-value-bind (eye-x eye-y eye-z) (player-eye-position player)
     (maphash (lambda (key chunk)
                (declare (ignore key))
                (render-chunk chunk eye-x eye-y eye-z))
              *world*)
+    (render-blob-shadow (game-player-x player) (game-player-y player)
+                        (game-player-z player) 0.45d0
+                        eye-x eye-y eye-z)
     (render-mobs eye-x eye-y eye-z)
     (gl:with-primitives :lines
       (draw-block-outline player eye-x eye-y eye-z))))

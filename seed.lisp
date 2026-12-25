@@ -23,6 +23,7 @@
 (defconstant +domain-cave+ 8)
 (defconstant +domain-flora+ 9)
 (defconstant +domain-sky+ 10)
+(defconstant +domain-time+ 11)
 
 (declaim (inline splitmix64 hash64-2 hash64-3 hash64-4))
 
@@ -105,7 +106,10 @@ character, so any text works as a seed too."
   ;; Structures / flora / sky
   (structure-density 0.5d0 :type double-float)
   (flora-density 0.5d0 :type double-float)
-  (sky-island-density 0.5d0 :type double-float))
+  (sky-island-density 0.5d0 :type double-float)
+  ;; Day cycle
+  (day-length 600.0d0 :type double-float)    ; seconds per full cycle
+  (night-brightness 0.22d0 :type double-float))
 
 (defun genome-param (seed domain index min max)
   "Deterministic parameter in [MIN,MAX] for one subsystem slot."
@@ -138,7 +142,9 @@ Overrides win over seed-derived values."
                  :mob-flocking      (genome-param s +domain-mob+ 2 0.0d0 1.0d0)
                  :structure-density (genome-param s +domain-structure+ 0 0.0d0 1.0d0)
                  :flora-density     (genome-param s +domain-flora+ 0 0.0d0 1.0d0)
-                 :sky-island-density (genome-param s +domain-sky+ 0 0.0d0 1.0d0))))
+                 :sky-island-density (genome-param s +domain-sky+ 0 0.0d0 1.0d0)
+                 :day-length (genome-param s +domain-time+ 0 240.0d0 900.0d0)
+                 :night-brightness (genome-param s +domain-time+ 1 0.12d0 0.35d0))))
     ;; Overrides first: for duplicate &key arguments the leftmost wins.
     (apply #'%make-world-genome (append overrides derived))))
 
@@ -151,7 +157,8 @@ Overrides win over seed-derived values."
            palette hue shift ~,0F deg, pattern scale ~D, contrast ~,2F~%~
            physics gravity ~,2F, jump ~,1F, move speed ~,1F~%~
            mobs speed x~,2F, aggression ~,2F, flocking ~,2F~%~
-           structures ~,2F, flora ~,2F, sky islands ~,2F~%"
+           structures ~,2F, flora ~,2F, sky islands ~,2F~%~
+           day length ~,0Fs, night brightness ~,2F~%"
           (genome-seed genome) (genome-version genome)
           (genome-terrain-amplitude genome) (genome-sea-level genome)
           (genome-cave-threshold genome)
@@ -163,5 +170,6 @@ Overrides win over seed-derived values."
           (genome-mob-speed genome) (genome-mob-aggression genome)
           (genome-mob-flocking genome)
           (genome-structure-density genome) (genome-flora-density genome)
-          (genome-sky-island-density genome))
+          (genome-sky-island-density genome)
+          (genome-day-length genome) (genome-night-brightness genome))
   genome)

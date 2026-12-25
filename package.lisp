@@ -12,6 +12,7 @@
    #:genome-gravity #:genome-jump-velocity #:genome-move-speed
    #:genome-mob-speed #:genome-mob-aggression #:genome-mob-flocking
    #:genome-structure-density #:genome-flora-density
+   #:genome-day-length #:genome-night-brightness
    #:genome-sky-island-density
    #:print-genome
    ;; World / chunks
@@ -23,6 +24,7 @@
    #:reset-world
    #:chunk #:make-chunk #:chunk-x #:chunk-y #:chunk-z #:chunk-blocks
    #:chunk-mesh #:chunk-display-list #:chunk-needs-update
+   #:chunk-sky-light #:chunk-block-light
    #:world->chunk-coord #:world->local
    #:find-chunk #:get-or-create-chunk #:generate-chunk
    #:get-block #:set-block #:solid-block-p #:block-name #:get-block-color
@@ -44,6 +46,10 @@
    #:world-tree #:tree-x #:tree-y #:tree-z #:tree-height #:tree-radius
    #:tree-shape #:tree-biome #:tree-trunk
    #:tree-in-cell #:trees-overlapping #:tree-block #:tree-block-at
+   ;; Lighting / day cycle
+   #:*time-of-day* #:daylight-brightness #:advance-time #:sun-direction
+   #:block-opacity #:block-emission #:get-light #:compute-chunk-lighting
+   #:light-brightness #:vertex-ao #:ao-brightness
    ;; Player / interaction
    #:game-player #:make-game-player
    #:game-player-x #:game-player-y #:game-player-z

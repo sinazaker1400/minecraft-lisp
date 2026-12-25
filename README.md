@@ -60,6 +60,7 @@ seed — its tree species, and where the nearest structure stands.
 | Space | Fly up / jump |
 | Shift | Fly down |
 | F | Toggle flying vs. gravity |
+| T | Skip to sunrise |
 | 1–8 | Select block to place |
 | Left click | Break block / hit mob |
 | Right click | Place block |
@@ -78,6 +79,8 @@ Two ASDF systems in `minecraft.asd`:
   sky shrines and underground vaults, applied as block overrides while
   chunks generate so they cross chunk borders seamlessly),
   `trees.lisp` (seed-invented tree species, biome-aware placement),
+  `lighting.lisp` (sky/block light flood fill, ambient occlusion, day
+  cycle — day length and night brightness are genome laws),
   `world-interaction.lisp` (voxel raycast, AABB physics using
   the genome's gravity), `mobs.lisp` (seed-invented species, spawning,
   wander/flock/flee/chase behaviour, combat).
@@ -101,10 +104,11 @@ Working: infinite-Y cubic chunks, seed genome (terrain, biomes,
 palette, patterns, flora, sky islands, physics), seed-invented mob
 species with wander/flock/flee/chase behaviour and combat, seeded
 structures (surface, sky and underground), seed-invented trees,
-flying + gravity with
+sky/block lighting with ambient occlusion and a day/night cycle
+(sun, moon, dusk colours, blob shadows), flying + gravity with
 collision, break/place with raycast, visible-face meshing.
 
-Next: textures, lighting, inventory, and world persistence
+Next: textures, inventory, and world persistence
 (player edits currently live only in loaded chunks).
 
 ## License
