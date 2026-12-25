@@ -1,29 +1,26 @@
 (in-package :minecraft-3d)
 
-(defvar *window* nil)
-(defvar *gl-context* nil)
-(defvar *running* t)
-(defvar *last-frame-time* 0)
+(defparameter *window* nil)
+(defparameter *gl-context* nil)
+(defparameter *window-width* 1280)
+(defparameter *window-height* 720)
 
-(defun initialize-window (&optional (width 1280) (height 720))
-  "Initialize SDL2 window with OpenGL context"
-  (setf *window*
-        (sdl2:create-window :title "Minecraft Lisp"
-                            :x :centered
-                            :y :centered
-                            :w width
-                            :h height
-                            :flags '(:shown :opengl)))
-  (setf *gl-context* (sdl2:gl-create-context *window*))
-  (sdl2:gl-make-current *window* *gl-context*)
-  (sdl2:gl-set-swap-interval 1)
-  (setup-opengl width height)
-  (setf *last-frame-time* (sdl2:get-ticks))
-  *window*)
+(defun set-relative-mouse-mode (enabled-p)
+  "Capture the mouse for FPS look, if this cl-sdl2 exposes it."
+  (let ((fn (find-symbol "SET-RELATIVE-MOUSE-MODE" :sdl2)))
+    (when (and fn (fboundp fn))
+      (funcall fn (if enabled-p t nil)))))
+
+(defun perspective (fov-degrees aspect near far)
+  "gluPerspective equivalent via glFrustum, so we don't need libGLU."
+  (let* ((top (* near (tan (* fov-degrees 0.5d0 (/ pi 180.0d0)))))
+         (right (* top aspect)))
+    (gl:frustum (- right) right (- top) top near far)))
 
 (defun setup-opengl (width height)
-  "Configure OpenGL state"
-  (gl:clear-color 0.5 0.7 1.0 1.0)
+  (setf *window-width* width
+        *window-height* height)
+  (gl:viewport 0 0 width height)
   (gl:enable :depth-test)
   (gl:depth-func :less)
   (gl:enable :cull-face)
@@ -31,38 +28,41 @@
   (gl:front-face :ccw)
   (gl:matrix-mode :projection)
   (gl:load-identity)
-  (glu:perspective 45.0 (/ width height) 0.1 1000.0)
+  (perspective 70.0d0 (/ (float width 1.0d0) (float height 1.0d0))
+               0.1d0 400.0d0)
   (gl:matrix-mode :modelview)
   (gl:load-identity))
 
+(defun initialize-window (&optional (width 1280) (height 720))
+  (setf *window*
+        (sdl2:create-window :title "Minecraft Lisp"
+                            :x :centered :y :centered
+                            :w width :h height
+                            :flags '(:shown :opengl :resizable))
+        *gl-context* (sdl2:gl-create-context *window*))
+  (sdl2:gl-make-current *window* *gl-context*)
+  (sdl2:gl-set-swap-interval 1)
+  (setup-opengl width height)
+  (set-relative-mouse-mode t)
+  *window*)
+
 (defun cleanup-window ()
-  "Clean up SDL and OpenGL resources"
+  (set-relative-mouse-mode nil)
   (when *gl-context*
-    (sdl2:gl-delete-context *gl-context*))
+    (sdl2:gl-delete-context *gl-context*)
+    (setf *gl-context* nil))
   (when *window*
-    (sdl2:destroy-window *window*))
-  (sdl2:quit))
+    (sdl2:destroy-window *window*)
+    (setf *window* nil)))
 
 (defun swap-buffers ()
-  "Swap OpenGL buffers"
   (sdl2:gl-swap-window *window*))
 
-(defun set-viewport (width height)
-  "Set OpenGL viewport"
-  (gl:viewport 0 0 width height)
-  (gl:matrix-mode :projection)
-  (gl:load-identity)
-  (glu:perspective 45.0 (/ width height) 0.1 1000.0)
-  (gl:matrix-mode :modelview))
-
 (defun setup-camera (player)
-  "Setup camera position and orientation based on player"
+  "View rotation only; vertices are drawn relative to the eye position,
+so coordinates stay small (and precise) however far the player travels
+in Y.  Pitch positive looks up, yaw 0 looks along -Z."
+  (gl:matrix-mode :modelview)
   (gl:load-identity)
-  ;; Apply pitch rotation (up/down)
-  (gl:rotate (- (* (game-player-rot-x player) 180) (/ pi 2)) 1.0 0.0 0.0)
-  ;; Apply yaw rotation (left/right)
-  (gl:rotate (* (game-player-rot-y player) (/ 180 pi)) 0.0 1.0 0.0)
-  ;; Apply translation (inverse of player position)
-  (gl:translate (- (game-player-x player))
-                (- (game-player-y player))
-                (- (game-player-z player))))
+  (gl:rotate (* (- (game-player-rot-x player)) (/ 180.0d0 pi)) 1.0d0 0.0d0 0.0d0)
+  (gl:rotate (* (- (game-player-rot-y player)) (/ 180.0d0 pi)) 0.0d0 1.0d0 0.0d0))

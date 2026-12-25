@@ -1,81 +1,52 @@
 (defpackage :minecraft-3d
   (:use :cl)
-  (:import-from :cl-opengl
-    #:clear-color
-    #:enable
-    #:depth-func
-    #:cull-face
-    #:front-face
-    #:matrix-mode
-    #:load-identity
-    #:viewport
-    #:clear
-    #:begin
-    #:vertex
-    #:color
-    #:normal
-    #:end
-    #:translate
-    #:rotate
-    #:scale
-    #:push-matrix
-    #:pop-matrix
-    #:draw-arrays
-    #:with-primitives)
-  (:import-from :cl-glu
-    #:perspective)
   (:export
-    ;; Window management
-    #:initialize-window
-    #:cleanup-window
-    #:swap-buffers
-    #:set-viewport
-    #:setup-opengl
-    ;; Game state
-    #:*game-player*
-    #:*world-seed*
-    #:*running*
-    #:*chunks*
-    #:*last-frame-time*
-    ;; Player
-    #:game-player
-    #:make-game-player
-    #:game-player-x
-    #:game-player-y
-    #:game-player-z
-    #:game-player-rot-x
-    #:game-player-rot-y
-    #:game-player-vel-y
-    ;; World
-    #:chunk
-    #:make-chunk
-    #:chunk-blocks
-    #:chunk-x
-    #:chunk-z
-    #:chunk-needs-update
-    #:get-block
-    #:set-block
-    #:generate-chunk-terrain
-    #:get-or-create-chunk
-    #:preload-world
-    #:world->local
-    #:*minecraft-world*
-    #:*chunk-size*
-    #:*chunk-height*
-    ;; Input
-    #:handle-events
-    #:update-player-input
-    #:handle-mouse-input
-    #:get-delta-time
-    ;; Rendering
-    #:render-scene
-    #:render-chunk
-    #:setup-camera
-    ;; Interaction
-    #:break-block
-    #:place-block
-    #:raycast-from-player
-    ;; Main
-    #:start-game
-    #:*window*
-    #:*gl-context*))
+   ;; Seed / world genome
+   #:parse-seed
+   #:make-genome-from-seed
+   #:world-genome
+   #:genome-seed #:genome-version
+   #:genome-terrain-amplitude #:genome-terrain-scale #:genome-sea-level
+   #:genome-cave-threshold #:genome-temperature-offset #:genome-humidity-offset
+   #:genome-palette-shift #:genome-pattern-scale #:genome-pattern-contrast
+   #:genome-gravity #:genome-jump-velocity #:genome-move-speed
+   #:genome-mob-speed #:genome-mob-aggression #:genome-mob-flocking
+   #:genome-structure-density #:genome-flora-density
+   #:genome-sky-island-density
+   #:print-genome
+   ;; World / chunks
+   #:+chunk-size+
+   #:+air+ #:+grass+ #:+dirt+ #:+stone+ #:+sand+ #:+water+ #:+wood+
+   #:+leaves+ #:+snow+ #:+lava+ #:+deep-stone+ #:+ice+ #:+plant+
+   #:*world* #:*world-seed* #:*genome* #:*chunk-radius*
+   #:reset-world
+   #:chunk #:make-chunk #:chunk-x #:chunk-y #:chunk-z #:chunk-blocks
+   #:chunk-mesh #:chunk-display-list #:chunk-needs-update
+   #:world->chunk-coord #:world->local
+   #:find-chunk #:get-or-create-chunk #:generate-chunk
+   #:get-block #:set-block #:solid-block-p #:block-name #:get-block-color
+   #:ensure-chunks-around
+   ;; Generation
+   #:terrain-height #:temperature-at #:humidity-at #:biome-at #:block-at
+   ;; Player / interaction
+   #:game-player #:make-game-player
+   #:game-player-x #:game-player-y #:game-player-z
+   #:game-player-rot-x #:game-player-rot-y
+   #:game-player-vel-x #:game-player-vel-y #:game-player-vel-z
+   #:game-player-on-ground #:game-player-flying #:game-player-health
+   #:game-player-selected-block
+   #:player-eye-position #:player-forward
+   #:break-block #:place-block #:raycast-from-player
+   #:collides-at-p #:update-player-physics
+   ;; Mobs
+   #:mob-species #:mob-species-id #:mob-species-name #:mob-species-hue
+   #:mob-species-accent-hue #:mob-species-size #:mob-species-speed
+   #:mob-species-aggression #:mob-species-flocking #:mob-species-flying-p
+   #:mob-species-health #:mob-species-damage #:mob-species-pattern
+   #:world-species #:print-species
+   #:mob #:mob-id #:mob-species #:mob-x #:mob-y #:mob-z #:mob-yaw
+   #:mob-health #:mob-on-ground #:mob-hurt-timer
+   #:*mobs* #:clear-mobs #:spawn-mob #:ensure-mobs-around
+   #:mob-wish-direction #:update-mobs #:pick-mob #:damage-mob
+   ;; Application (defined by the :minecraft system, not :minecraft/core)
+   #:start-game #:*game-player* #:*running*))

@@ -1,0 +1,253 @@
+;;;; Headless tests for :minecraft/core.  Run from the repo root:
+;;;;   sbcl --non-interactive --load tests/run-tests.lisp
+;;;; Exits non-zero if any check fails.  No SDL/OpenGL needed.
+
+(require :asdf)
+(push (truename "./") asdf:*central-registry*)
+(asdf:load-system :minecraft/core)
+
+(in-package :minecraft-3d)
+
+(defparameter *failures* 0)
+(defparameter *checks* 0)
+
+(defmacro check (description form)
+  `(progn
+     (incf *checks*)
+     (unless ,form
+       (incf *failures*)
+       (format t "~&FAIL: ~A~%  ~S~%" ,description ',form))))
+
+(defun chunk-snapshot (chunk)
+  (let ((blocks (chunk-blocks chunk))
+        (out '()))
+    (dotimes (x +chunk-size+)
+      (dotimes (y +chunk-size+)
+        (dotimes (z +chunk-size+)
+          (push (aref blocks x y z) out))))
+    (nreverse out)))
+
+;;; Seed parsing and genome determinism.
+(check "numeric string seed parses like the integer"
+       (= (parse-seed "123456789") 123456789))
+(check "text seed is stable"
+       (= (parse-seed "hello") (parse-seed "hello")))
+(let ((a (make-genome-from-seed 42))
+      (b (make-genome-from-seed "42"))
+      (c (make-genome-from-seed 43)))
+  (check "same seed, same gravity"
+         (= (genome-gravity a) (genome-gravity b)))
+  (check "same seed, same palette"
+         (= (genome-palette-shift a) (genome-palette-shift b)))
+  (check "different seed, different world laws"
+         (or (/= (genome-gravity a) (genome-gravity c))
+             (/= (genome-palette-shift a) (genome-palette-shift c))
+             (/= (genome-terrain-amplitude a)
+                 (genome-terrain-amplitude c))))
+  (check "gravity stays playable"
+         (<= 6.0d0 (genome-gravity a) 16.0d0)))
+(check "genome override wins over the seed"
+       (= (genome-gravity (make-genome-from-seed 42 :gravity 3.7d0)) 3.7d0))
+
+;;; Chunk coordinates, including negatives and extreme heights.
+(check "chunk coord of -1" (= (world->chunk-coord -1) -1))
+(check "local coord of -1" (= (world->local -1) 15))
+(check "chunk coord of 16" (= (world->chunk-coord 16) 1))
+(check "local coord of 16" (= (world->local 16) 0))
+
+(reset-world 12345)
+(check "unloaded space is air" (= (get-block 1000 1000 1000) +air+))
+(set-block 3 100000 -7 +stone+)
+(check "block far above the world round-trips"
+       (= (get-block 3 100000 -7) +stone+))
+(set-block 3 -100000 -7 +deep-stone+)
+(check "block far below the world round-trips"
+       (= (get-block 3 -100000 -7) +deep-stone+))
+(set-block -1 -1 -1 +wood+)
+(check "negative coordinates round-trip"
+       (= (get-block -1 -1 -1) +wood+))
+
+;;; Generation is a pure function of the seed.
+(reset-world 777)
+(let ((first-run (chunk-snapshot (get-or-create-chunk 0 0 0))))
+  (check "surface chunk has solid blocks"
+         (some (lambda (id) (solid-block-p id)) first-run))
+  (check "surface chunk has air"
+         (some (lambda (id) (= id +air+)) first-run))
+  (reset-world 777)
+  (check "same seed regenerates the identical chunk"
+         (equal first-run
+                (chunk-snapshot (get-or-create-chunk 0 0 0))))
+  (reset-world 778)
+  (check "different seed generates a different chunk"
+         (not (equal first-run
+                     (chunk-snapshot (get-or-create-chunk 0 0 0))))))
+
+;;; The world continues in both Y directions.
+(reset-world 12345)
+(check "deep underground is mostly solid with caves/lava"
+       (let ((solid 0) (total 0))
+         (loop for x from -32 below 32 by 4 do
+           (loop for z from -32 below 32 by 4 do
+             (incf total)
+             (when (solid-block-p (block-at x -500 z)) (incf solid))))
+         (> solid (* total 0.5))))
+(check "high sky is mostly air"
+       (let ((air 0) (total 0))
+         (loop for x from -64 below 64 by 4 do
+           (loop for z from -64 below 64 by 4 do
+             (incf total)
+             (when (= (block-at x 500 z) +air+) (incf air))))
+         (> air (* total 0.8))))
+(check "temperature drops with altitude"
+       (< (temperature-at 0 200 0) (temperature-at 0 0 0)))
+(check "biome is a keyword" (keywordp (biome-at 0 0 0)))
+
+;;; Palette/pattern come from the seed.
+(reset-world 1)
+(multiple-value-bind (r1 g1 b1) (get-block-color +grass+ 0 0 0)
+  (reset-world 2)
+  (multiple-value-bind (r2 g2 b2) (get-block-color +grass+ 0 0 0)
+    (check "grass colour depends on the seed"
+           (or (/= r1 r2) (/= g1 g2) (/= b1 b2)))))
+(reset-world 99)
+(check "pattern colour is deterministic"
+       (multiple-value-bind (r1 g1 b1) (get-block-color +stone+ 5 5 5)
+         (multiple-value-bind (r2 g2 b2) (get-block-color +stone+ 5 5 5)
+           (and (= r1 r2) (= g1 g2) (= b1 b2)))))
+
+;;; Raycast hits the block in front, with the right face normal.
+(reset-world 12345)
+(loop for z from -6 to 0 do (set-block 0 101 z +air+))
+(set-block 0 101 -3 +stone+)
+(let ((player (make-game-player :x 0.5d0 :y 100.0d0 :z 0.5d0
+                                :rot-x 0.0d0 :rot-y 0.0d0)))
+  (multiple-value-bind (x y z nx ny nz dist)
+      (raycast-from-player player 8.0d0)
+    (declare (ignore ny))
+    (check "raycast hits block ahead" (and (= x 0) (= y 101) (= z -3)))
+    (check "raycast normal faces the player" (and (= nx 0) (= nz 1)))
+    (check "raycast distance is sane" (< 1.0d0 dist 4.0d0))))
+
+;;; Gravity from the genome pulls the player onto a platform; flying doesn't.
+(reset-world 12345)
+(loop for x from -2 to 2 do
+  (loop for z from -2 to 2 do
+    (set-block x 100 z +stone+)
+    (loop for y from 101 to 110 do (set-block x y z +air+))))
+(let ((player (make-game-player :x 0.5d0 :y 106.0d0 :z 0.5d0 :flying nil)))
+  (dotimes (i 100)
+    (update-player-physics player 0.02d0 0.0d0 0.0d0 nil nil nil))
+  (check "player lands on the platform"
+         (and (game-player-on-ground player)
+              (< (abs (- (game-player-y player) 101.0d0)) 0.5d0))))
+(let ((player (make-game-player :x 0.5d0 :y 106.0d0 :z 0.5d0 :flying t)))
+  (dotimes (i 100)
+    (update-player-physics player 0.02d0 0.0d0 0.0d0 nil nil nil))
+  (check "flying player does not fall"
+         (= (game-player-y player) 106.0d0)))
+
+;;; Breaking and placing.
+(reset-world 12345)
+(set-block 0 100 0 +stone+)
+(break-block 0 100 0)
+(check "break removes the block" (= (get-block 0 100 0) +air+))
+(place-block 0 100 0 +wood+)
+(check "place puts the block" (= (get-block 0 100 0) +wood+))
+(place-block 0 100 0 +stone+)
+(check "place does not overwrite a solid block"
+       (= (get-block 0 100 0) +wood+))
+
+;;; Mobs: species are a pure function of the seed.
+(let ((a (world-species 42))
+      (b (world-species "42"))
+      (c (world-species 43)))
+  (check "world has three species" (= (length a) 3))
+  (check "same seed, same species names"
+         (equal (mapcar #'mob-species-name a)
+                (mapcar #'mob-species-name b)))
+  (check "same seed, same aggression"
+         (= (mob-species-aggression (second a))
+            (mob-species-aggression (second b))))
+  (check "different seed, different fauna"
+         (not (equal (mapcar #'mob-species-name a)
+                     (mapcar #'mob-species-name c))))
+  (check "third species flies" (mob-species-flying-p (third a)))
+  (check "hunter is more aggressive than grazer"
+         (> (mob-species-aggression (second a))
+            (mob-species-aggression (first a)))))
+
+;;; Mob physics and behaviour on a flat platform.
+(reset-world 42)
+(clear-mobs)
+(loop for x from -30 to 30 do
+  (loop for z from -30 to 30 do
+    (set-block x 100 z +stone+)
+    (loop for y from 101 to 112 do (set-block x y z +air+))))
+(let* ((species (world-species))
+       (grazer (spawn-mob (first species) 0.5d0 106.0d0 0.5d0))
+       (player (make-game-player :x 20.5d0 :y 101.0d0 :z 0.5d0)))
+  (dotimes (i 100) (update-mobs 0.02d0 player))
+  (check "mob falls and lands on the platform"
+         (and (mob-on-ground grazer)
+              (< (abs (- (mob-y grazer) 101.0d0)) 0.5d0))))
+(clear-mobs)
+(let* ((hunter-species (second (world-species)))
+       (hunter (spawn-mob hunter-species 10.5d0 101.0d0 0.5d0))
+       (player (make-game-player :x 0.5d0 :y 101.0d0 :z 0.5d0)))
+  ;; Force hostility regardless of this seed's temperament.
+  (setf (mob-species-aggression hunter-species) 1.0d0)
+  (multiple-value-bind (dx dz mode) (mob-wish-direction hunter player)
+    (declare (ignore dz))
+    (check "hostile mob chases the player"
+           (and (eq mode :chase) (minusp dx))))
+  (let ((before (mob-x hunter)))
+    (dotimes (i 50) (update-mobs 0.02d0 player))
+    (check "chasing mob closes the distance" (< (mob-x hunter) before)))
+  (check "mob bite damages the player"
+         (progn
+           (setf (mob-x hunter) 1.2d0
+                 (mob-attack-cooldown hunter) 0.0d0
+                 (game-player-health player) 20.0d0)
+           (dotimes (i 10) (update-mobs 0.02d0 player))
+           (< (game-player-health player) 20.0d0))))
+(clear-mobs)
+(let* ((grazer-species (first (world-species)))
+       (grazer (spawn-mob grazer-species 3.5d0 101.0d0 0.5d0))
+       (player (make-game-player :x 0.5d0 :y 101.0d0 :z 0.5d0)))
+  (setf (mob-species-aggression grazer-species) 0.0d0)
+  (multiple-value-bind (dx dz mode) (mob-wish-direction grazer player)
+    (declare (ignore dz))
+    (check "timid mob flees the player"
+           (and (eq mode :flee) (plusp dx)))))
+
+;;; Combat: picking and damaging mobs.
+(clear-mobs)
+(let* ((mob (spawn-mob (first (world-species)) 0.5d0 101.0d0 -3.5d0))
+       (player (make-game-player :x 0.5d0 :y 101.0d0 :z 0.5d0
+                                 :rot-x -0.2d0 :rot-y 0.0d0)))
+  (check "pick-mob finds the mob under the crosshair"
+         (eq (pick-mob player 8.0d0) mob))
+  (check "damage-mob reduces health"
+         (< (damage-mob mob 3.0d0 0.0d0 -1.0d0)
+            (mob-species-health (mob-species mob))))
+  (check "lethal damage kills and removes the mob"
+         (and (eq (damage-mob mob 1000.0d0 0.0d0 -1.0d0) :dead)
+              (null *mobs*))))
+
+;;; Spawning tops up the population near the player.
+(reset-world 12345)
+(clear-mobs)
+(let ((player (make-game-player :x 8.5d0 :y 20.0d0 :z 8.5d0)))
+  (ensure-mobs-around player 12)
+  (check "ensure-mobs-around spawns mobs" (plusp (length *mobs*)))
+  (check "spawned mobs are near the player"
+         (every (lambda (mob)
+                  (< (max (abs (- (mob-x mob) 8.5d0))
+                          (abs (- (mob-z mob) 8.5d0)))
+                     60.0d0))
+                *mobs*)))
+
+(format t "~&~D checks, ~D failures~%" *checks* *failures*)
+#+sbcl (sb-ext:exit :code (if (zerop *failures*) 0 1))
+#-sbcl (when (plusp *failures*) (error "Tests failed"))

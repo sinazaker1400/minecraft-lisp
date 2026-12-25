@@ -1,71 +1,56 @@
 (in-package :minecraft-3d)
 
-(defvar *last-mouse-x* 640)
-(defvar *last-mouse-y* 360)
-(defvar *mouse-captured* t)
+;;;; Keyboard/mouse state.  Events (in main.lisp) feed *PRESSED-KEYS* and
+;;;; mouse motion; each frame UPDATE-PLAYER-INPUT turns that state into a
+;;;; wish direction for the physics step.
 
-(defun update-player-input (player)
-  "Update player movement based on keyboard and mouse input"
-  (let ((dt (/ (get-delta-time) 1000.0)))
-    ;; Get current keyboard state
-    (let ((keys (sdl2:get-keyboard-state)))
-      ;; Forward (W)
-      (when (aref keys (sdl2:scancode-value :scancode-w))
-        (let ((angle (game-player-rot-y player)))
-          (incf (game-player-x player) (* 5 dt (cos angle)))
-          (incf (game-player-z player) (* 5 dt (sin angle)))))
-      
-      ;; Backward (S)
-      (when (aref keys (sdl2:scancode-value :scancode-s))
-        (let ((angle (game-player-rot-y player)))
-          (decf (game-player-x player) (* 5 dt (cos angle)))
-          (decf (game-player-z player) (* 5 dt (sin angle)))))
-      
-      ;; Left Strafe (A)
-      (when (aref keys (sdl2:scancode-value :scancode-a))
-        (let ((angle (- (game-player-rot-y player) (/ pi 2))))
-          (incf (game-player-x player) (* 5 dt (cos angle)))
-          (incf (game-player-z player) (* 5 dt (sin angle)))))
-      
-      ;; Right Strafe (D)
-      (when (aref keys (sdl2:scancode-value :scancode-d))
-        (let ((angle (+ (game-player-rot-y player) (/ pi 2))))
-          (incf (game-player-x player) (* 5 dt (cos angle)))
-          (incf (game-player-z player) (* 5 dt (sin angle)))))
-      
-      ;; Up (Space)
-      (when (aref keys (sdl2:scancode-value :scancode-space))
-        (incf (game-player-y player) (* 5 dt)))
-      
-      ;; Down (LShift)
-      (when (aref keys (sdl2:scancode-value :scancode-lshift))
-        (decf (game-player-y player) (* 5 dt)))))
-  
-  ;; Handle mouse input
-  (handle-mouse-input player))
+(defparameter *pressed-keys* (make-hash-table :test 'eq)
+  "Scancode keyword -> T while the key is held.")
+(defparameter *mouse-sensitivity* 0.0025d0)
 
-(defun handle-mouse-input (player)
-  "Update player camera based on mouse movement"
-  (multiple-value-bind (x y state)
-      (sdl2:mouse-state)
-    (let ((dx (- x *last-mouse-x*))
-          (dy (- y *last-mouse-y*)))
-      (setf *last-mouse-x* x)
-      (setf *last-mouse-y* y)
-      
-      ;; Update yaw (horizontal rotation)
-      (decf (game-player-rot-y player) (* dx 0.005))
-      
-      ;; Update pitch (vertical rotation)
-      (incf (game-player-rot-x player) (* dy 0.005))
-      
-      ;; Clamp pitch to prevent flipping
-      (setf (game-player-rot-x player)
-            (max (- (/ pi 2)) (min (/ pi 2) (game-player-rot-x player)))))))
+(defun key-down-p (scancode)
+  (gethash scancode *pressed-keys*))
 
-(defun get-delta-time ()
-  "Get delta time in milliseconds since last frame"
-  (let ((current-time (sdl2:get-ticks)))
-    (prog1
-        (- current-time *last-frame-time*)
-      (setf *last-frame-time* current-time))))
+(defun note-key (scancode pressed-p)
+  (if pressed-p
+      (setf (gethash scancode *pressed-keys*) t)
+      (remhash scancode *pressed-keys*)))
+
+(defun handle-mouse-motion (player xrel yrel)
+  "Relative mouse motion: right turns right, down looks down."
+  (decf (game-player-rot-y player) (* xrel *mouse-sensitivity*))
+  (decf (game-player-rot-x player) (* yrel *mouse-sensitivity*))
+  (let ((limit (- (/ pi 2.0d0) 0.01d0)))
+    (setf (game-player-rot-x player)
+          (max (- limit) (min limit (game-player-rot-x player))))))
+
+(defun update-player-input (player dt)
+  (let* ((yaw (game-player-rot-y player))
+         ;; Forward/right on the XZ plane for yaw 0 = looking along -Z.
+         (forward-x (- (sin yaw))) (forward-z (- (cos yaw)))
+         (right-x (cos yaw))       (right-z (- (sin yaw)))
+         (wish-x 0.0d0) (wish-z 0.0d0))
+    (when (key-down-p :scancode-w)
+      (incf wish-x forward-x) (incf wish-z forward-z))
+    (when (key-down-p :scancode-s)
+      (decf wish-x forward-x) (decf wish-z forward-z))
+    (when (key-down-p :scancode-d)
+      (incf wish-x right-x) (incf wish-z right-z))
+    (when (key-down-p :scancode-a)
+      (decf wish-x right-x) (decf wish-z right-z))
+    ;; Arrow keys look around, for trackpads / no-mouse setups.
+    (let ((look (* 1.8d0 dt)))
+      (when (key-down-p :scancode-left)  (incf (game-player-rot-y player) look))
+      (when (key-down-p :scancode-right) (decf (game-player-rot-y player) look))
+      (when (key-down-p :scancode-up)
+        (incf (game-player-rot-x player) look))
+      (when (key-down-p :scancode-down)
+        (decf (game-player-rot-x player) look))
+      (let ((limit (- (/ pi 2.0d0) 0.01d0)))
+        (setf (game-player-rot-x player)
+              (max (- limit) (min limit (game-player-rot-x player))))))
+    (update-player-physics player dt wish-x wish-z
+                           (key-down-p :scancode-space)
+                           (key-down-p :scancode-space)
+                           (or (key-down-p :scancode-lshift)
+                               (key-down-p :scancode-rshift)))))

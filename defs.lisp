@@ -1,107 +1,237 @@
 (in-package :minecraft-3d)
 
-;; ====== GAME STATE STRUCTURES ======
+;;;; Core data definitions.
+;;;;
+;;;; Chunks are cubes of 16x16x16 blocks and exist at any integer chunk
+;;;; coordinate (cx, cy, cz) -- there is no height limit in either
+;;;; direction.  The world is a hash table from chunk coordinate to chunk;
+;;;; chunks are generated on demand around the player and dropped when far
+;;;; away.
+
+(defconstant +chunk-size+ 16)
+
+;; Block ids.
+(defconstant +air+ 0)
+(defconstant +grass+ 1)
+(defconstant +dirt+ 2)
+(defconstant +stone+ 3)
+(defconstant +sand+ 4)
+(defconstant +water+ 5)
+(defconstant +wood+ 6)
+(defconstant +leaves+ 7)
+(defconstant +snow+ 8)
+(defconstant +lava+ 9)
+(defconstant +deep-stone+ 10)
+(defconstant +ice+ 11)
+(defconstant +plant+ 12)
+
+(defparameter *block-names*
+  #(:air :grass :dirt :stone :sand :water :wood :leaves :snow :lava
+    :deep-stone :ice :plant))
+
+(defun block-name (block-id)
+  (if (<= 0 block-id (1- (length *block-names*)))
+      (aref *block-names* block-id)
+      :unknown))
+
+(defun solid-block-p (block-id)
+  "True if the block collides and hides neighbouring faces."
+  (not (member block-id (list +air+ +water+ +lava+ +plant+))))
+
+;;;; Player.  Position is the feet; the eye is 1.62 above it.
+;;;; ROT-X is pitch (positive looks up), ROT-Y is yaw (0 looks along -Z).
+
 (defstruct game-player
-  (x 0.0 :type single-float)
-  (y 64.0 :type single-float)
-  (z 0.0 :type single-float)
-  (rot-x 0.0 :type single-float) ;; Pitch (up/down)
-  (rot-y 0.0 :type single-float) ;; Yaw (left/right)
-  (vel-y 0.0 :type single-float)) ;; Vertical velocity for falling
+  (x 8.5d0 :type double-float)
+  (y 32.0d0 :type double-float)
+  (z 8.5d0 :type double-float)
+  (rot-x 0.0d0 :type double-float)
+  (rot-y 0.0d0 :type double-float)
+  (vel-x 0.0d0 :type double-float)
+  (vel-y 0.0d0 :type double-float)
+  (vel-z 0.0d0 :type double-float)
+  (on-ground nil)
+  (flying t)
+  (health 20.0d0 :type double-float)
+  (selected-block +grass+ :type integer))
+
+(defun player-eye-position (player)
+  (values (game-player-x player)
+          (+ (game-player-y player) 1.62d0)
+          (game-player-z player)))
+
+(defun player-forward (player)
+  "Unit vector the player is looking along."
+  (let ((pitch (game-player-rot-x player))
+        (yaw (game-player-rot-y player)))
+    (values (* (- (sin yaw)) (cos pitch))
+            (sin pitch)
+            (* (- (cos yaw)) (cos pitch)))))
+
+;;;; Chunks and world state.
 
 (defstruct chunk
-  (blocks (make-array (list 16 256 16)
+  (x 0 :type integer)
+  (y 0 :type integer)
+  (z 0 :type integer)
+  (blocks (make-array (list +chunk-size+ +chunk-size+ +chunk-size+)
                       :element-type '(unsigned-byte 8)
-                      :initial-element 0))
-  (x 0)
-  (z 0)
-  (vertex-list nil)
+                      :initial-element +air+))
+  ;; List of visible faces, built by the renderer: (x y z face r g b)
+  (mesh nil)
+  ;; OpenGL display list id for the mesh, or NIL (renderer-owned).
+  (display-list nil)
   (needs-update t))
 
-;; ====== CONSTANTS ======
-(defparameter *chunk-size* 16)
-(defparameter *chunk-height* 256)
-(defparameter *move-speed* 20.0) ;; Units per second
-(defparameter *mouse-sensitivity* 0.003)
-(defparameter *max-pitch* (/ pi 2.5))
-(defparameter *gravity* 9.81)
-(defparameter *pi-half* (/ pi 2.0))
-
-;; ====== WORLD STATE ======
-(defparameter *minecraft-world* (make-hash-table :test 'equal))
+(defparameter *world* (make-hash-table :test 'equal)
+  "Chunk coordinate list (cx cy cz) -> chunk.")
 (defparameter *world-seed* 12345)
+(defparameter *genome* (make-genome-from-seed *world-seed*))
+(defparameter *chunk-radius* 2
+  "Chunks are kept loaded within this Chebyshev distance of the player,
+in all three axes.")
 
-;; ====== BLOCK TYPES ======
-(defparameter *block-id-map*
-  (let ((map (make-hash-table)))
-    (setf (gethash :air map) 0)
-    (setf (gethash :grass map) 1)
-    (setf (gethash :dirt map) 2)
-    (setf (gethash :stone map) 3)
-    (setf (gethash :sand map) 4)
-    (setf (gethash :water map) 5)
-    (setf (gethash :wood map) 6)
-    (setf (gethash :leaves map) 7)
-    map))
+(defun reset-world (seed &rest genome-overrides)
+  "Start a fresh world from SEED (integer or numeric string).
+GENOME-OVERRIDES is a plist forcing individual world laws, e.g.
+  (reset-world \"42\" :gravity 3.7d0)"
+  (setf *world-seed* (parse-seed seed)
+        *genome* (apply #'make-genome-from-seed *world-seed* genome-overrides)
+        *world* (make-hash-table :test 'equal))
+  *genome*)
 
-(defparameter *block-color-map*
-  (let ((map (make-hash-table)))
-    (setf (gethash 0 map) #(0.0 0.0 0.0)) ;; Air (invisible)
-    (setf (gethash 1 map) #(0.2 0.8 0.2)) ;; Grass (green)
-    (setf (gethash 2 map) #(0.6 0.4 0.2)) ;; Dirt (brown)
-    (setf (gethash 3 map) #(0.5 0.5 0.5)) ;; Stone (gray)
-    (setf (gethash 4 map) #(0.95 0.9 0.5)) ;; Sand (yellow)
-    (setf (gethash 5 map) #(0.2 0.5 1.0)) ;; Water (blue)
-    (setf (gethash 6 map) #(0.4 0.2 0.0)) ;; Wood (brown)
-    (setf (gethash 7 map) #(0.0 0.7 0.0)) ;; Leaves (dark green)
-    map))
+(defun world->chunk-coord (coord)
+  "Chunk coordinate containing world COORD (works for negatives and for
+arbitrarily large positive/negative heights)."
+  (floor coord +chunk-size+))
 
-;; ====== HELPER FUNCTIONS ======
-(defun world-coords-to-chunk-coords (x y z)
-  "Convert world coordinates to chunk coordinates"
-  (values (floor x *chunk-size*)
-          (floor y *chunk-size*)
-          (floor z *chunk-size*)))
+(defun world->local (coord)
+  "Local coordinate (0..15) of world COORD inside its chunk."
+  (mod (floor coord) +chunk-size+))
 
-(defun world->local (world-coord)
-  "Convert world coordinate to local chunk coordinate (0-15)"
-  (mod (floor world-coord) *chunk-size*))
+(defun find-chunk (cx cy cz)
+  (gethash (list cx cy cz) *world*))
 
-(defun get-chunk (cx cy cz)
-  "Get or create chunk at given chunk coordinates"
-  (let ((key (list cx cy cz)))
-    (or (gethash key *minecraft-world*)
-        (let ((new-chunk (make-chunk :x cx :z cz)))
-          (setf (gethash key *minecraft-world*) new-chunk)
-          new-chunk))))
+;; Defined in world-generation.lisp.
+(declaim (ftype (function (chunk) chunk) generate-chunk))
+
+(defun mark-neighbours-dirty (cx cy cz)
+  (dolist (d '((1 0 0) (-1 0 0) (0 1 0) (0 -1 0) (0 0 1) (0 0 -1)))
+    (let ((n (find-chunk (+ cx (first d)) (+ cy (second d)) (+ cz (third d)))))
+      (when n (setf (chunk-needs-update n) t)))))
+
+(defun get-or-create-chunk (cx cy cz)
+  "Return the chunk at (CX CY CZ), generating its terrain if needed."
+  (or (find-chunk cx cy cz)
+      (let ((chunk (make-chunk :x cx :y cy :z cz)))
+        (setf (gethash (list cx cy cz) *world*) chunk)
+        (generate-chunk chunk)
+        ;; Faces on the border of existing neighbours may now be hidden.
+        (mark-neighbours-dirty cx cy cz)
+        chunk)))
 
 (defun get-block (x y z)
-  "Get block type at world coordinates"
-  (when (and (>= y 0) (< y *chunk-height*))
-    (multiple-value-bind (cx cy cz)
-        (world-coords-to-chunk-coords x y z)
-      (let ((chunk (gethash (list cx cy cz) *minecraft-world*)))
-        (if chunk
-            (aref (chunk-blocks chunk)
-                  (world->local x)
-                  (world->local y)
-                  (world->local z))
-            1))))) ;; Return grass if chunk not loaded
+  "Block id at integer world coordinates.  Unloaded space is air.
+There is no Y limit: any integer Y is valid."
+  (let ((chunk (find-chunk (world->chunk-coord x)
+                           (world->chunk-coord y)
+                           (world->chunk-coord z))))
+    (if chunk
+        (aref (chunk-blocks chunk)
+              (world->local x) (world->local y) (world->local z))
+        +air+)))
 
 (defun set-block (x y z block-id)
-  "Set block at world coordinates"
-  (when (and (>= y 0) (< y *chunk-height*))
-    (multiple-value-bind (cx cy cz)
-        (world-coords-to-chunk-coords x y z)
-      (let ((chunk (get-chunk cx cy cz)))
-        (setf (aref (chunk-blocks chunk)
-                    (world->local x)
-                    (world->local y)
-                    (world->local z))
-              block-id)
-        (setf (chunk-needs-update chunk) t)))))
+  "Set the block at integer world coordinates, generating its chunk if
+needed, and mark affected chunk meshes for rebuild."
+  (let* ((cx (world->chunk-coord x))
+         (cy (world->chunk-coord y))
+         (cz (world->chunk-coord z))
+         (chunk (get-or-create-chunk cx cy cz))
+         (lx (world->local x))
+         (ly (world->local y))
+         (lz (world->local z)))
+    (setf (aref (chunk-blocks chunk) lx ly lz) block-id
+          (chunk-needs-update chunk) t)
+    ;; A block on a chunk border also changes the neighbour's mesh.
+    (when (or (zerop lx) (= lx (1- +chunk-size+))
+              (zerop ly) (= ly (1- +chunk-size+))
+              (zerop lz) (= lz (1- +chunk-size+)))
+      (mark-neighbours-dirty cx cy cz))
+    block-id))
 
-(defun get-block-color (block-id)
-  "Get RGB color for a block"
-  (or (gethash block-id *block-color-map*)
-      #(0.5 0.5 0.5)))
+(defun ensure-chunks-around (player &optional (radius *chunk-radius*))
+  "Generate every chunk within RADIUS of the player (all three axes) and
+drop chunks farther than RADIUS+1.  Note: dropped chunks lose player
+edits until world persistence is implemented."
+  (let ((pcx (world->chunk-coord (game-player-x player)))
+        (pcy (world->chunk-coord (game-player-y player)))
+        (pcz (world->chunk-coord (game-player-z player))))
+    (loop for cx from (- pcx radius) to (+ pcx radius) do
+      (loop for cy from (- pcy radius) to (+ pcy radius) do
+        (loop for cz from (- pcz radius) to (+ pcz radius) do
+          (get-or-create-chunk cx cy cz))))
+    (let ((doomed '()))
+      (maphash (lambda (key chunk)
+                 (declare (ignore chunk))
+                 (when (> (max (abs (- (first key) pcx))
+                               (abs (- (second key) pcy))
+                               (abs (- (third key) pcz)))
+                          (1+ radius))
+                   (push key doomed)))
+               *world*)
+      (dolist (key doomed) (remhash key *world*))))
+  player)
+
+;;;; Block colours.  Base colours are HSV; the genome rotates every hue by
+;;;; the seed's palette shift and modulates brightness with a seeded
+;;;; per-block pattern, so each seed has its own flora/block colouring.
+
+(defparameter *block-base-hsv*
+  ;;        hue   sat   val
+  #((0.0d0 0.0d0 0.0d0)    ; air
+    (110.0d0 0.65d0 0.55d0) ; grass
+    (28.0d0 0.55d0 0.42d0)  ; dirt
+    (0.0d0 0.0d0 0.52d0)    ; stone
+    (46.0d0 0.45d0 0.85d0)  ; sand
+    (212.0d0 0.75d0 0.85d0) ; water
+    (26.0d0 0.60d0 0.35d0)  ; wood
+    (125.0d0 0.70d0 0.42d0) ; leaves
+    (210.0d0 0.08d0 0.96d0) ; snow
+    (18.0d0 0.95d0 0.95d0)  ; lava
+    (260.0d0 0.18d0 0.30d0) ; deep stone
+    (200.0d0 0.35d0 0.90d0) ; ice
+    (95.0d0 0.80d0 0.65d0)) ; plant
+  )
+
+(defun hsv->rgb (h s v)
+  (let* ((h (mod h 360.0d0))
+         (c (* v s))
+         (x (* c (- 1.0d0 (abs (- (mod (/ h 60.0d0) 2.0d0) 1.0d0)))))
+         (m (- v c)))
+    (multiple-value-bind (r g b)
+        (cond ((< h 60.0d0) (values c x 0.0d0))
+              ((< h 120.0d0) (values x c 0.0d0))
+              ((< h 180.0d0) (values 0.0d0 c x))
+              ((< h 240.0d0) (values 0.0d0 x c))
+              ((< h 300.0d0) (values x 0.0d0 c))
+              (t (values c 0.0d0 x)))
+      (values (+ r m) (+ g m) (+ b m)))))
+
+(defun get-block-color (block-id &optional x y z)
+  "RGB values (0..1) for BLOCK-ID in the current world.  When X Y Z are
+given, the seed's pattern modulates the brightness block by block."
+  (let* ((base (if (<= 0 block-id (1- (length *block-base-hsv*)))
+                   (aref *block-base-hsv* block-id)
+                   #(0.0d0 0.0d0 0.5d0)))
+         (hue (+ (first base) (genome-palette-shift *genome*)))
+         (sat (second base))
+         (val (third base)))
+    (when (and x y z)
+      (let* ((scale (max 1 (genome-pattern-scale *genome*)))
+             (n (hash-unit-4 (sub-seed *world-seed* +domain-pattern+)
+                             (floor x scale) (floor y scale) (floor z scale)))
+             (contrast (genome-pattern-contrast *genome*)))
+        (setf val (min 1.0d0 (* val (+ (- 1.0d0 (/ contrast 2.0d0))
+                                       (* contrast n)))))))
+    (hsv->rgb hue sat val)))
