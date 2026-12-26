@@ -22,11 +22,11 @@
   .btn:active{background:rgba(255,255,255,.35)}
   #btnBreak{left:12px;bottom:150px}
   #btnPlace{left:96px;bottom:92px}
-  #btnJump{right:12px;bottom:150px}
-  #btnDown{right:96px;bottom:92px}
-  #btnFly{right:12px;bottom:234px;width:60px;height:60px;font-size:13px}
+  #btnJump{right:12px;bottom:216px}
+  #btnDown{right:96px;bottom:216px}
+  #btnFly{left:12px;bottom:234px;width:60px;height:60px;font-size:13px}
   #joy{position:fixed;right:16px;bottom:56px;width:148px;height:148px;border-radius:50%;z-index:6;
-       background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);display:none}
+       background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);display:none;pointer-events:none}
   #stick{position:absolute;left:44px;top:44px;width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.45)}
   /* joystick on the right for RTL comfort; look-drag on the left half */
   #menu{position:fixed;inset:0;z-index:20;background:linear-gradient(#5b8def,#9fc5ff 60%,#7a5a36);
@@ -37,6 +37,23 @@
   #start{font-size:20px;padding:12px 42px;border-radius:12px;border:none;background:#4c9a2a;color:#fff;
          box-shadow:0 4px 0 #2d5c17;cursor:pointer}
   #start:active{transform:translateY(3px);box-shadow:0 1px 0 #2d5c17}
+  #btnCraft{left:12px;top:64px;width:56px;height:56px;font-size:24px}
+  #btnSprint{left:12px;top:130px;width:56px;height:56px;font-size:24px}
+  #craft{position:fixed;inset:0;z-index:15;background:rgba(20,16,10,.88);display:none;
+         flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;padding:14px}
+  #craft h2{margin:0;font-size:20px}
+  #craft .hint{font-size:12.5px;line-height:1.9;text-align:center;max-width:520px;color:#ffe9b8}
+  .cgrid{display:grid;gap:5px;direction:ltr}
+  .cslot{width:52px;height:52px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.4);
+         border-radius:8px;position:relative;color:#fff;font-size:12px}
+  .cslot canvas{width:100%;height:100%;image-rendering:pixelated;border-radius:6px}
+  .cslot b{position:absolute;bottom:1px;right:4px;text-shadow:0 1px 2px #000}
+  .cslot.sel{border-color:#ffd94d;background:rgba(255,217,77,.25)}
+  #craftInv{display:flex;flex-wrap:wrap;justify-content:center;max-width:96vw;gap:4px;direction:ltr}
+  #craftInv .cslot{width:44px;height:44px}
+  #craftResult{border-color:#7ee787}
+  .cbtn{padding:10px 22px;border-radius:10px;border:none;background:#4c9a2a;color:#fff;font-size:16px}
+  .cbtn.alt{background:#555}
   .row{display:flex;gap:8px}
   .chip{padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.5);font-size:14px;direction:ltr}
 </style>
@@ -52,6 +69,22 @@
 <button class="btn" id="btnJump" title="پرش / بالا">⬆</button>
 <button class="btn" id="btnDown" title="پایین">⬇</button>
 <button class="btn" id="btnFly" title="پرواز">پرواز</button>
+<button class="btn" id="btnCraft" title="ساخت‌وساز">🔨</button>
+<button class="btn" id="btnSprint" title="دویدن">🏃</button>
+<div id="craft">
+  <h2 id="craftTitle">ساخت‌وساز با دست (۲×۲)</h2>
+  <div style="display:flex;align-items:center;gap:14px;direction:ltr">
+    <div class="cgrid" id="craftGrid"></div>
+    <div style="font-size:26px">➜</div>
+    <div class="cslot" id="craftResult" title="نتیجه"></div>
+  </div>
+  <div class="hint" id="craftHint"></div>
+  <div id="craftInv"></div>
+  <div class="row">
+    <button class="cbtn alt" id="craftClear">خالی کردن گرید</button>
+    <button class="cbtn" id="craftClose">بستن ✕</button>
+  </div>
+</div>
 <div id="menu">
   <h1>⛏ Minecraft Lisp</h1>
   <p>دنیای مکعبی بدون سقف و کف؛ seed تعیین می‌کنه بیوم‌ها، رنگ‌ها، گرانش، گونه‌های ماب و آب‌وهوا چطور باشن.
@@ -83,15 +116,30 @@ function makeGenome(seedStr){
     dayLen:param(10,0,240,900), night:param(10,1,0.12,0.35),
     storm:param(2,2,0,1), mobAggro:param(6,1,0,1)
   };
+  const alchFrom=[12,6,3,4][Math.floor(param(12,0,0,3.99))];
+  const alchTo=[16,15,13,14][Math.floor(param(12,1,0,3.99))];
+  genome.alchemy={from:alchFrom,to:alchTo===alchFrom?16:alchTo};
   const syll=["ix","or","ba","zu","ka","mo","xi","ra","tu","ne"];
-  species=[0,1,2].map(i=>{
+  const roles=[
+    {role:'grazer',size:[0.8,1.1],speed:[1.4,2.0],health:10},
+    {role:'hunter',size:[0.9,1.2],speed:[2.2,3.0],health:16},
+    {role:'flyer', size:[0.55,0.8],speed:[2.4,3.4],health:8},
+    {role:'tiny',  size:[0.4,0.55],speed:[2.8,3.8],health:6},
+    {role:'giant', size:[1.5,1.9],speed:[0.9,1.3],health:30},
+    {role:'wanderer',size:[0.7,0.95],speed:[1.8,2.4],health:12}];
+  species=roles.map((cfg,i)=>{
     const r=mulberry32((SEED^Math.imul(777+i,99991))>>>0);
     let name="";const n=2+Math.floor(r()*2);
     for(let k=0;k<n;k++)name+=syll[Math.floor(r()*syll.length)];
-    return{name:name[0].toUpperCase()+name.slice(1),
-      hue:r()*360, accent:r()*360, size:0.7+r()*0.7,
-      aggro:i===1?Math.min(1,genome.mobAggro+0.45):genome.mobAggro*r()*0.6,
-      fly:i===2, speed:1.6+r()*1.6, health:i===1?16:10};
+    return{name:name[0].toUpperCase()+name.slice(1),role:cfg.role,
+      hue:r()*360, accent:r()*360,
+      size:cfg.size[0]+r()*(cfg.size[1]-cfg.size[0]),
+      // temperament: hunter attacks, tiny/grazer flee, the rest ignore you
+      aggro:cfg.role==='hunter'?1:cfg.role==='giant'?0.4:0,
+      flees:cfg.role==='tiny'||cfg.role==='grazer',
+      fly:cfg.role==='flyer',
+      speed:cfg.speed[0]+r()*(cfg.speed[1]-cfg.speed[0]),
+      health:cfg.health};
   });
 }
 /* ============ Noise / world generation ============ */
@@ -106,8 +154,10 @@ function noise3(x,y,z,salt){const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floo
   for(let dx=0;dx<2;dx++)for(let dy=0;dy<2;dy++)for(let dz=0;dz<2;dz++)
     s+=hash3(xi+dx,yi+dy,zi+dz,salt)*(dx?u:1-u)*(dy?v:1-v)*(dz?w:1-w);
   return s}
-const AIR=0,GRASS=1,DIRT=2,STONE=3,SAND=4,WATER=5,WOOD=6,LEAVES=7,SNOW=8,LAVA=9,DEEP=10,ICE=11,PLANT=12,PLANK=13,BRICK=14,GLASS=15,GLOW=16,TORCH=17;
-const SOLID=new Set([GRASS,DIRT,STONE,SAND,WOOD,LEAVES,SNOW,DEEP,ICE,PLANK,BRICK,GLASS,GLOW]);
+const AIR=0,GRASS=1,DIRT=2,STONE=3,SAND=4,WATER=5,WOOD=6,LEAVES=7,SNOW=8,LAVA=9,DEEP=10,ICE=11,PLANT=12,PLANK=13,BRICK=14,GLASS=15,GLOW=16,TORCH=17,TABLE=18;
+const STICK=100,WPICK=101,WSWORD=102,SPICK=103,SSWORD=104;
+const TOOLS=new Set([STICK,WPICK,WSWORD,SPICK,SSWORD]);
+const SOLID=new Set([GRASS,DIRT,STONE,SAND,WOOD,LEAVES,SNOW,DEEP,ICE,PLANK,BRICK,GLASS,GLOW,TABLE]);
 const heightCache=new Map();
 function terrainHeight(x,z){
   const k=x+","+z;let h=heightCache.get(k);
@@ -215,24 +265,30 @@ const edits=new Map(); const ekey=(x,y,z)=>x+","+y+","+z;
 function getBlock(x,y,z){const e=edits.get(ekey(x,y,z));return e===undefined?blockAt(x,y,z):e}
 function setBlock(x,y,z,b){edits.set(ekey(x,y,z),b);dirtyAround(x,y,z);saveSoon()}
 /* ============ Procedural texture atlas ============ */
-const BASE_HSV={1:[110,.65,.55],2:[28,.55,.42],3:[0,0,.52],4:[46,.45,.85],5:[212,.75,.85],
-6:[26,.6,.35],7:[125,.7,.42],8:[210,.08,.96],9:[18,.95,.95],10:[260,.18,.3],11:[200,.35,.9],
-12:[95,.8,.65],13:[32,.45,.62],14:[8,.55,.52],15:[195,.25,.92],16:[45,.9,1],17:[38,.85,.95]};
+/* [hue, sat, value, paletteInfluence] — the seed tints the world, but a
+   block keeps its identity: deep stone stays dark violet, sand stays pale,
+   stone stays grey, whatever the palette roll. */
+const BASE_HSV={1:[110,.65,.55,.45],2:[28,.55,.42,.25],3:[220,.06,.52,.05],4:[46,.45,.85,.12],
+5:[212,.75,.85,.3],6:[26,.6,.35,.2],7:[125,.7,.42,.5],8:[210,.08,.96,.05],9:[18,.95,.95,.1],
+10:[262,.45,.26,.08],11:[200,.35,.9,.15],12:[95,.8,.65,.55],13:[32,.45,.62,.2],14:[8,.6,.5,.12],
+15:[195,.25,.92,.1],16:[45,.9,1,.35],17:[38,.85,.95,.1],18:[30,.5,.5,.15],
+100:[30,.5,.55,.1],101:[30,.45,.6,.1],102:[30,.45,.6,.1],103:[220,.08,.55,.05],104:[220,.08,.6,.05]};
 function hsv(h,s,v){h=((h%360)+360)%360/60;const c=v*s,x=c*(1-Math.abs(h%2-1)),m=v-c;
   const t=[[c,x,0],[x,c,0],[0,c,x],[0,x,c],[x,0,c],[c,0,x]][Math.floor(h)%6];
   return[t[0]+m,t[1]+m,t[2]+m]}
-function blockRGB(b){const base=BASE_HSV[b]||[0,0,.5];return hsv(base[0]+genome.palette,base[1],base[2])}
+function blockRGB(b){const base=BASE_HSV[b]||[0,0,.5,0];
+  return hsv(base[0]+genome.palette*(base[3]||0),base[1],base[2])}
 /* tiles: 0 grassTop 1 grassSide 2 dirt 3 stone 4 sand 5 water 6 bark 7 rings 8 leaves
    9 snow 10 lava 11 deep 12 ice 13 plant 14 plank 15 brick 16 glass 17 glow 18 torch */
 function tileFor(b,face){
   if(b===GRASS)return face===4?0:face===5?2:1;
   if(b===WOOD)return face>=4?7:6;
-  return{2:2,3:3,4:4,5:5,7:8,8:9,9:10,10:11,11:12,12:13,13:14,14:15,15:16,16:17,17:18}[b]??3;
+  return{2:2,3:3,4:4,5:5,7:8,8:9,9:10,10:11,11:12,12:13,13:14,14:15,15:16,16:17,17:18,18:19,100:20,101:21,102:22,103:23,104:24}[b]??3;
 }
 function makeAtlas(){
   const cv=document.createElement("canvas");cv.width=128;cv.height=64;
   const ctx=cv.getContext("2d"),img=ctx.createImageData(128,64);
-  const tileBlock=[GRASS,GRASS,DIRT,STONE,SAND,WATER,WOOD,WOOD,LEAVES,SNOW,LAVA,DEEP,ICE,PLANT,PLANK,BRICK,GLASS,GLOW,TORCH];
+  const tileBlock=[GRASS,GRASS,DIRT,STONE,SAND,WATER,WOOD,WOOD,LEAVES,SNOW,LAVA,DEEP,ICE,PLANT,PLANK,BRICK,GLASS,GLOW,TORCH,TABLE,STICK,WPICK,WSWORD,SPICK,SSWORD];
   for(let tile=0;tile<32;tile++){
     const ox=(tile%8)*16,oy=Math.floor(tile/8)*16;
     for(let py=0;py<16;py++)for(let px=0;px<16;px++){
@@ -253,6 +309,26 @@ function makeAtlas(){
       if(tile===17)bright=0.95+0.45*hash3(tile,px>>2,py>>2,902)+(n>0.93?0.6:0);
       if(tile===18){if(px>=5&&px<=10&&py<=5)bright=1.1+0.4*n;
         else if(px>=7&&px<=8&&py>5){block=WOOD;bright=0.9}else bright=0.12}
+      if(tile===0)bright=n>0.85?1.35:n<0.15?0.6:bright;              // grass blades
+      if(tile===2){if(n>0.9)bright=1.5;else if(n<0.12)bright=0.5}     // dirt pebbles
+      if(tile===3){const c=hash3(tile,px>>2,py>>2,903);               // stone blotches+cracks
+        bright*=0.75+0.5*c; if((px+py*3)%13===0)bright*=0.45}
+      if(tile===4){bright=0.92+0.16*n;                                // sand: pale, dune lines
+        if((py+Math.floor(2*Math.sin(px*0.6)))%6===0)bright*=0.82; if(n>0.93)bright=1.18}
+      if(tile===9)bright=n>0.92?1.25:0.97+0.05*n;                     // snow sparkle
+      if(tile===11){const c=hash3(tile,px>>1,py>>1,904);              // deep stone: dark + veins
+        bright=0.55+0.5*c; if((px*2+py)%9===0&&n>0.35)bright=2.6;
+        if(n>0.95)bright=1.8}
+      if(tile===13){if(px>=6&&px<=9&&py<=4)bright=1.5;                // plant flower
+        else if(px>=7&&px<=8&&py>4)bright=1.0;else bright=0.15}
+      if(tile===19){bright=(px%5===0||py%5===0)?0.4:1.05;            // crafting table grid
+        if(px<2||py<2||px>13||py>13)bright=0.55}
+      if(tile>=20){bright=0.15;                                       // items on dark ground
+        const diag=Math.abs(px+py-15)<=1;
+        if(tile===20&&diag)bright=1.3;                                // stick
+        if((tile===21||tile===23)&&(diag||(py<=4&&px>=8)))bright=1.35; // pickaxe
+        if((tile===22||tile===24)&&(diag||(px+py===11&&px>=6)))bright=1.4; // sword
+        if(tile>=23&&bright>1&&py<=6)bright=1.7}                      // stone heads brighter
       const[r,g,b]=blockRGB(block),i=((oy+py)*128+ox+px)*4;
       img.data[i]=Math.min(255,255*r*bright);img.data[i+1]=Math.min(255,255*g*bright);
       img.data[i+2]=Math.min(255,255*b*bright);img.data[i+3]=alpha;
@@ -270,15 +346,16 @@ gl.attachShader(prog,shader(gl.VERTEX_SHADER,
  "attribute vec3 p;attribute vec2 uv;attribute float sh;uniform mat4 mvp;varying vec2 vUv;varying float vSh;varying float vDist;"+
  "void main(){vUv=uv;vSh=sh;vec4 wp=mvp*vec4(p,1.0);vDist=-wp.z;gl_Position=wp;}"));
 gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,
- "precision mediump float;uniform sampler2D tex;uniform float bright;uniform vec3 fogColor;uniform float fogDist;"+
+ "precision mediump float;uniform sampler2D tex;uniform float bright;uniform vec3 fogColor;uniform float fogDist;uniform vec3 tint;"+
  "varying vec2 vUv;varying float vSh;varying float vDist;"+
  "void main(){vec4 c=texture2D(tex,vUv);if(c.a<0.05)discard;"+
- "float f=clamp(vDist/fogDist,0.0,1.0);vec3 col=mix(c.rgb*vSh*bright,fogColor,f*f);"+
+ "float f=clamp(vDist/fogDist,0.0,1.0);vec3 col=mix(c.rgb*tint*vSh*bright,fogColor,f*f);"+
  "gl_FragColor=vec4(col,c.a);}"));
 gl.linkProgram(prog);gl.useProgram(prog);
 const aP=gl.getAttribLocation(prog,"p"),aUv=gl.getAttribLocation(prog,"uv"),aSh=gl.getAttribLocation(prog,"sh");
 const uMvp=gl.getUniformLocation(prog,"mvp"),uBright=gl.getUniformLocation(prog,"bright"),
-      uFog=gl.getUniformLocation(prog,"fogColor"),uFogD=gl.getUniformLocation(prog,"fogDist");
+      uFog=gl.getUniformLocation(prog,"fogColor"),uFogD=gl.getUniformLocation(prog,"fogDist"),
+      uTint=gl.getUniformLocation(prog,"tint");
 let atlasCanvas=null,atlasTex=null;
 function uploadAtlas(){
   atlasCanvas=makeAtlas();
@@ -394,15 +471,19 @@ const player={x:8.5,y:30,z:8.5,yaw:0,pitch:-0.15,vy:0,fly:true,health:20,sel:0};
 let inventory=[],mobs=[],timeOfDay=0.06,weather="clear",weatherI=0,weatherTimer=50,playing=false,seedStr="42";
 const HOTBAR=[DIRT,WOOD,STONE,PLANK,GLOW,TORCH,BRICK,GLASS,PLANT];
 function resetInventory(){inventory=HOTBAR.map((b,i)=>({b,n:[32,16,16,8,4,4,0,0,0][i]}))}
-function spawnMobs(){
-  mobs=[];
-  for(let i=0;i<10;i++){
-    const sp=species[i%3],a=Math.random()*Math.PI*2,d=10+Math.random()*14;
-    const x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;
-    mobs.push({sp,x,z,y:sp.fly?player.y+6:terrainHeight(Math.floor(x),Math.floor(z))+1,
-      vy:0,heading:Math.random()*Math.PI*2,timer:Math.random()*3,health:sp.health,flash:0,cool:0});
-  }
+let mobSpawnTimer=0;
+function spawnOne(){
+  // Always around the PLAYER (wherever they are now), in a ring far
+  // enough not to pop in on screen, near enough to meet soon.
+  const sp=species[Math.floor(Math.random()*species.length)];
+  const a=Math.random()*Math.PI*2,d=14+Math.random()*14;
+  const x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;
+  const ground=terrainHeight(Math.floor(x),Math.floor(z))+1;
+  mobs.push({sp,x,z,y:sp.fly?Math.max(ground+5,player.y+4):ground,
+    vy:0,heading:Math.random()*Math.PI*2,timer:Math.random()*2,
+    health:sp.health,flash:0,cool:0,aggroT:0,phase:Math.random()*10});
 }
+function spawnMobs(){mobs=[];for(let i=0;i<12;i++)spawnOne()}
 function collides(px,py,pz){
   const r=0.32,h=1.8;
   for(let x=Math.floor(px-r);x<=Math.floor(px+r);x++)
@@ -412,9 +493,24 @@ function collides(px,py,pz){
   return false;
 }
 function moveAxis(axis,amount){
-  if(amount===0)return;
+  if(amount===0)return true;
   const old=player[axis];player[axis]+=amount;
-  if(collides(player.x,player.y,player.z)){player[axis]=old;if(axis==="y")player.vy=0}
+  if(collides(player.x,player.y,player.z)){
+    player[axis]=old;if(axis==="y")player.vy=0;return false}
+  return true;
+}
+function moveHorizontal(dx,dz){
+  // Walk into a one-block step and you climb it automatically,
+  // no jump button needed.
+  const ox=player.x,oz=player.z,oy=player.y;
+  const okX=moveAxis("x",dx),okZ=moveAxis("z",dz);
+  if((okX&&okZ)||player.fly||player.vy>0.5)return;
+  player.x=ox;player.z=oz;
+  player.y=oy+1.02;
+  if(collides(player.x,player.y,player.z)){player.y=oy;moveAxis("x",dx);moveAxis("z",dz);return}
+  const sx=moveAxis("x",dx),sz=moveAxis("z",dz);
+  if(!sx&&!sz){player.x=ox;player.z=oz;player.y=oy;moveAxis("x",dx);moveAxis("z",dz)}
+  else player.vy=Math.min(player.vy,0);
 }
 function raycast(maxDist){
   const[dx,dy,dz]=forwardVec(player.yaw,player.pitch);
@@ -423,39 +519,66 @@ function raycast(maxDist){
   const stepX=dx>0?1:-1,stepY=dy>0?1:-1,stepZ=dz>0?1:-1;
   const tdX=Math.abs(1/(dx||1e-9)),tdY=Math.abs(1/(dy||1e-9)),tdZ=Math.abs(1/(dz||1e-9));
   let tmX=((dx>0?bx+1-x:x-bx))*tdX,tmY=((dy>0?by+1-y:y-by))*tdY,tmZ=((dz>0?bz+1-z:z-bz))*tdZ;
-  let nx=0,ny=0,nz=0,t=0;
+  let nx=0,ny=0,nz=0,t=0,deco=null;
   for(let i=0;i<128;i++){
     if(tmX<tmY&&tmX<tmZ){bx+=stepX;t=tmX;tmX+=tdX;nx=-stepX;ny=0;nz=0}
     else if(tmY<tmZ){by+=stepY;t=tmY;tmY+=tdY;nx=0;ny=-stepY;nz=0}
     else{bz+=stepZ;t=tmZ;tmZ+=tdZ;nx=0;ny=0;nz=-stepZ}
-    if(t>maxDist)return null;
+    if(t>maxDist)return deco;
     const b=getBlock(bx,by,bz);
-    if(SOLID.has(b))return{x:bx,y:by,z:bz,nx,ny,nz,b,dist:t};
+    if(SOLID.has(b)){
+      // a plant/torch right in front of a block must not shield it,
+      // but on its own it is mineable too
+      if(deco&&t-deco.dist>2.5)return deco;
+      return{x:bx,y:by,z:bz,nx,ny,nz,b,dist:t};
+    }
+    if(!deco&&(b===PLANT||b===TORCH))
+      deco={x:bx,y:by,z:bz,nx,ny,nz,b,dist:t};
   }
   return null;
 }
 const DROP={1:DIRT,7:PLANT};
+function attackDamage(){
+  const sel=inventory[player.sel];
+  return sel&&sel.n>0?({102:8,104:12,101:6,103:6}[sel.b]||4):4;
+}
 function breakBlock(){
-  // hit a mob first if close in front
+  if(craftOpen)return;
+  // Hit a mob first: generous reach and cone for thumbs, nearest wins,
+  // and anything right next to you can be hit even off-centre.
   const[fx,fy,fz]=forwardVec(player.yaw,player.pitch);
+  let best=null,bestD=1e9;
   for(const m of mobs){
-    const dx=m.x-player.x,dy=(m.y+0.6)-(player.y+1.62),dz=m.z-player.z;
+    const dx=m.x-player.x,dy=(m.y+0.55*m.sp.size)-(player.y+1.62),dz=m.z-player.z;
     const d=Math.hypot(dx,dy,dz);
-    if(d<4&&(dx*fx+dy*fy+dz*fz)/Math.max(d,0.01)>0.85){
-      m.health-=5;m.flash=0.2;beep(500*m.sp.size,0.12,"square",0.05);
-      m.x+=fx*0.8;m.z+=fz*0.8;
-      if(m.health<=0){addItem(PLANT,1);beep(300,0.3,"sine",0.07);
-        mobs.splice(mobs.indexOf(m),1);setTimeout(spawnOne,3000)}
-      return;
-    }
+    const dot=(dx*fx+dy*fy+dz*fz)/Math.max(d,0.01);
+    if(d<5.5&&(dot>0.62||d<2.2)&&d<bestD){best=m;bestD=d}
+  }
+  if(best){
+    const m=best,dmg=attackDamage();
+    m.health-=dmg;m.flash=0.25;m.aggroT=6;m.panicT=4;
+    beep(520/m.sp.size,0.12,"square",0.06);
+    m.x+=fx*1.1;m.z+=fz*1.1;if(!m.sp.fly)m.vy=3.5;
+    if(m.health<=0){
+      toast(m.sp.name+' کشته شد!');
+      addItem(m.sp.role==='hunter'||m.sp.role==='giant'?GLOW:PLANT,1);
+      beep(300,0.3,"sine",0.07);
+      mobs.splice(mobs.indexOf(m),1);
+    }else toast(m.sp.name+' ❤ '+Math.ceil(m.health)+'/'+m.sp.health);
+    return;
   }
   const hit=raycast(10);if(!hit){toast('بلوکی در دسترس نیست');return}
   setBlock(hit.x,hit.y,hit.z,AIR);beep(140,0.09,"sawtooth",0.05);
   const drop=DROP[hit.b]!==undefined?DROP[hit.b]:hit.b;
-  if(drop!==AIR&&drop!==WATER&&drop!==LAVA)addItem(drop,1);
+  const sel=inventory[player.sel];
+  const hasPick=sel&&sel.n>0&&(sel.b===WPICK||sel.b===SPICK);
+  if((hit.b===STONE||hit.b===DEEP||hit.b===BRICK)&&!hasPick)
+    toast('برای برداشتنش کلنگ لازم داری ⛏');
+  else if(drop!==AIR&&drop!==WATER&&drop!==LAVA)addItem(drop,1);
 }
 const BLOCK_FA={1:'چمن',2:'خاک',3:'سنگ',4:'ماسه',5:'آب',6:'چوب',7:'برگ',8:'برف',9:'گدازه',
-  10:'سنگ عمیق',11:'یخ',12:'گیاه',13:'تخته',14:'آجر',15:'شیشه',16:'بلوک نورانی',17:'مشعل'};
+  10:'سنگ عمیق',11:'یخ',12:'گیاه',13:'تخته',14:'آجر',15:'شیشه',16:'بلوک نورانی',17:'مشعل',
+  18:'میز ساخت‌وساز',100:'چوب‌دستی',101:'کلنگ چوبی',102:'شمشیر چوبی',103:'کلنگ سنگی',104:'شمشیر سنگی'};
 let toastTimer=null;
 function toast(msg){
   const el=document.getElementById('toast');el.textContent=msg;el.style.opacity=1;
@@ -473,19 +596,15 @@ function addItem(b,n){
   renderHotbar();toast('+'+n+' '+(BLOCK_FA[b]||'بلوک'));saveSoon();
 }
 function placeBlock(){
-  const hit=raycast(10);if(!hit)return;
+  if(craftOpen)return;
+  const hit=raycast(10);if(!hit||!SOLID.has(hit.b))return;
   const slot=inventory[player.sel];
   if(!slot||slot.n<=0)return;
+  if(TOOLS.has(slot.b)){toast(BLOCK_FA[slot.b]+' گذاشتنی نیست');return}
   const x=hit.x+hit.nx,y=hit.y+hit.ny,z=hit.z+hit.nz;
   const cur=getBlock(x,y,z);
   if(cur!==AIR&&cur!==WATER&&cur!==PLANT)return;
-  setBlock(x,y,z,slot.b);slot.n--;renderHotbar();beep(220,0.08,"sine",0.06);
-}
-function spawnOne(){
-  const sp=species[Math.floor(Math.random()*3)],a=Math.random()*Math.PI*2;
-  const x=player.x+Math.cos(a)*16,z=player.z+Math.sin(a)*16;
-  mobs.push({sp,x,z,y:sp.fly?player.y+6:terrainHeight(Math.floor(x),Math.floor(z))+1,
-    vy:0,heading:Math.random()*Math.PI*2,timer:2,health:sp.health,flash:0,cool:0});
+  setBlock(x,y,z,slot.b);slot.n--;renderHotbar();beep(220,0.08,"sine",0.06);saveSoon();
 }
 /* ============ Sound (WebAudio synth) ============ */
 let audioCtx=null;
@@ -514,6 +633,125 @@ function load(){
     Object.assign(player,d.player);inventory=d.inventory;timeOfDay=d.timeOfDay??0.06;
     return true}catch(e){return false}
 }
+/* ============ Crafting: 2x2 by hand, 3x3 at a table ============ */
+function recipes(){
+  const P=PLANK,S=STICK;
+  return[
+   {pat:[[WOOD]],out:[P,4]},
+   {pat:[[P],[P]],out:[S,4]},
+   {pat:[[P,P],[P,P]],out:[TABLE,1]},
+   {pat:[[GLOW],[S]],out:[TORCH,4]},
+   {pat:[[P,P,P],[0,S,0],[0,S,0]],out:[WPICK,1],table:true},
+   {pat:[[P],[P],[S]],out:[WSWORD,1],table:true},
+   {pat:[[STONE,STONE,STONE],[0,S,0],[0,S,0]],out:[SPICK,1],table:true},
+   {pat:[[STONE],[STONE],[S]],out:[SSWORD,1],table:true},
+   {pat:[[STONE,DIRT],[DIRT,STONE]],out:[BRICK,4],table:true},
+   {pat:[[SAND,SAND],[SAND,SAND]],out:[GLASS,2],table:true},
+   {pat:[[TORCH,TORCH],[TORCH,TORCH]],out:[GLOW,1],table:true},
+   {pat:[[genome.alchemy.from,genome.alchemy.from],
+         [genome.alchemy.from,0]],out:[genome.alchemy.to,2],table:true,alchemy:true},
+  ];
+}
+function matchRecipe(grid,size){
+  // trim empty border, compare shape exactly
+  let minR=9,maxR=-1,minC=9,maxC=-1;
+  for(let r=0;r<size;r++)for(let c=0;c<size;c++)
+    if(grid[r*size+c]){minR=Math.min(minR,r);maxR=Math.max(maxR,r);
+      minC=Math.min(minC,c);maxC=Math.max(maxC,c)}
+  if(maxR<0)return null;
+  const rows=[];
+  for(let r=minR;r<=maxR;r++){const row=[];
+    for(let c=minC;c<=maxC;c++)row.push(grid[r*size+c]||0);rows.push(row)}
+  for(const rec of recipes()){
+    if(size<3&&rec.table)continue;
+    if(rec.pat.length!==rows.length||rec.pat[0].length!==rows[0].length)continue;
+    let ok=true;
+    for(let r=0;r<rows.length&&ok;r++)for(let c=0;c<rows[0].length;c++)
+      if(rec.pat[r][c]!==rows[r][c])ok=false;
+    if(ok)return rec;
+  }
+  return null;
+}
+let craftOpen=false,craftSize=2,craftGrid=new Array(9).fill(0),craftSel=-1;
+function nearTable(){
+  const px=Math.floor(player.x),py=Math.floor(player.y),pz=Math.floor(player.z);
+  for(let x=px-4;x<=px+4;x++)for(let y=py-2;y<=py+3;y++)for(let z=pz-4;z<=pz+4;z++)
+    if(getBlock(x,y,z)===TABLE)return true;
+  return false;
+}
+function giveSilent(b,n){
+  let slot=inventory.find(s=>s.b===b&&s.n>0)||inventory.find(s=>s.b===b);
+  if(slot)slot.n+=n;
+  else{const e=inventory.find(s=>s.n===0);
+    if(e){e.b=b;e.n=n}else if(inventory.length<18)inventory.push({b,n})}
+}
+function slotIcon(el,b,n){
+  el.innerHTML="";
+  if(b&&n>0&&atlasCanvas){
+    const c=document.createElement("canvas");c.width=c.height=16;
+    const tile=tileFor(b,2);
+    c.getContext("2d").drawImage(atlasCanvas,(tile%8)*16,Math.floor(tile/8)*16,16,16,0,0,16,16);
+    el.appendChild(c);
+    if(n>1){const t=document.createElement("b");t.textContent=n;el.appendChild(t)}
+  }
+}
+function renderCraft(){
+  document.getElementById("craftTitle").textContent=
+    craftSize===3?"میز ساخت‌وساز (۳×۳) 🛠":"ساخت‌وساز با دست (۲×۲) ✋";
+  document.getElementById("craftHint").innerHTML=craftSize===3?
+    "یه آیتم از اینونتوری انتخاب کن، بعد روی خونه‌های گرید بزن تا بچینیش. روی نتیجه بزن تا ساخته بشه.<br>"+
+    "کلنگ و شمشیر چوبی/سنگی، آجر، شیشه، بلوک نورانی و کیمیاگری seed: "+
+    "۳ تا "+BLOCK_FA[genome.alchemy.from]+" ← ۲ تا "+BLOCK_FA[genome.alchemy.to]:
+    "یه آیتم از اینونتوری انتخاب کن، بعد روی خونه‌های گرید بزن.<br>"+
+    "چوب ← ۴ تخته · ۲ تخته عمودی ← ۴ چوب‌دستی · ۴ تخته ← میز ساخت‌وساز · بلوک نورانی روی چوب‌دستی ← ۴ مشعل<br>"+
+    "میز رو بذار و کنارش 🔨 رو بزن تا گرید ۳×۳ باز بشه.";
+  const gridEl=document.getElementById("craftGrid");
+  gridEl.style.gridTemplateColumns="repeat("+craftSize+",52px)";
+  gridEl.innerHTML="";
+  for(let i=0;i<craftSize*craftSize;i++){
+    const d=document.createElement("div");d.className="cslot";
+    slotIcon(d,craftGrid[i],craftGrid[i]?1:0);
+    d.onclick=()=>{
+      if(craftGrid[i]){giveSilent(craftGrid[i],1);craftGrid[i]=0}
+      else if(craftSel>=0&&inventory[craftSel]&&inventory[craftSel].n>0){
+        craftGrid[i]=inventory[craftSel].b;inventory[craftSel].n--;
+      }
+      renderCraft();renderHotbar();saveSoon();
+    };
+    gridEl.appendChild(d);
+  }
+  const rec=matchRecipe(craftGrid,craftSize);
+  const resEl=document.getElementById("craftResult");
+  slotIcon(resEl,rec?rec.out[0]:0,rec?rec.out[1]:0);
+  resEl.onclick=()=>{
+    if(!rec)return;
+    craftGrid=new Array(9).fill(0);
+    giveSilent(rec.out[0],rec.out[1]);
+    toast('ساخته شد: '+rec.out[1]+'× '+BLOCK_FA[rec.out[0]]);
+    beep(880,0.15,"sine",0.06);
+    renderCraft();renderHotbar();saveSoon();
+  };
+  const invEl=document.getElementById("craftInv");invEl.innerHTML="";
+  inventory.forEach((s,i)=>{
+    const d=document.createElement("div");
+    d.className="cslot"+(i===craftSel?" sel":"");
+    slotIcon(d,s.b,s.n);
+    d.onclick=()=>{craftSel=i;renderCraft()};
+    invEl.appendChild(d);
+  });
+}
+function openCraft(){
+  craftSize=nearTable()?3:2;
+  craftGrid=new Array(9).fill(0);craftSel=-1;craftOpen=true;
+  document.getElementById("craft").style.display="flex";
+  renderCraft();
+}
+function closeCraft(){
+  for(const b of craftGrid)if(b)giveSilent(b,1);
+  craftGrid=new Array(9).fill(0);craftOpen=false;
+  document.getElementById("craft").style.display="none";
+  renderHotbar();saveSoon();
+}
 /* ============ UI ============ */
 const hotbarEl=document.getElementById("hotbar"),hudEl=document.getElementById("hud");
 function renderHotbar(){
@@ -534,11 +772,12 @@ function renderHotbar(){
 }
 /* touch controls */
 const joy=document.getElementById("joy"),stick=document.getElementById("stick");
-let joyVec={x:0,y:0},joyId=null,lookId=null,lookLast=null,btnState={jump:false,down:false};
+let joyVec={x:0,y:0},joyId=null,lookId=null,lookLast=null,btnState={jump:false,down:false},sprintOn=false;
 function bindBtn(id,on,off){
   const el=document.getElementById(id);
   el.addEventListener("touchstart",e=>{e.preventDefault();on()},{passive:false});
   el.addEventListener("touchend",e=>{e.preventDefault();off&&off()},{passive:false});
+  el.addEventListener("touchcancel",()=>off&&off());
   el.addEventListener("mousedown",e=>{e.preventDefault();on()});
   el.addEventListener("mouseup",()=>off&&off());
 }
@@ -550,6 +789,16 @@ bindBtn("btnBreak",()=>holdRepeat(breakBlock),stopRepeat);
 bindBtn("btnPlace",()=>holdRepeat(placeBlock),stopRepeat);
 bindBtn("btnJump",()=>btnState.jump=true,()=>btnState.jump=false);
 bindBtn("btnDown",()=>btnState.down=true,()=>btnState.down=false);
+document.getElementById("btnCraft").addEventListener("click",openCraft);
+document.getElementById("btnSprint").addEventListener("click",()=>{
+  sprintOn=!sprintOn;
+  document.getElementById("btnSprint").style.background=
+    sprintOn?"rgba(126,231,135,.55)":"rgba(0,0,0,.35)";
+  toast(sprintOn?'دویدن روشن 🏃':'دویدن خاموش');});
+document.getElementById("craftClose").addEventListener("click",closeCraft);
+document.getElementById("craftClear").addEventListener("click",()=>{
+  for(const b of craftGrid)if(b)giveSilent(b,1);
+  craftGrid=new Array(9).fill(0);renderCraft();renderHotbar();saveSoon();});
 bindBtn("btnFly",()=>{player.fly=!player.fly;player.vy=0;
   document.getElementById("btnFly").textContent=player.fly?"پرواز ✓":"پرواز"});
 joy.style.display="block";
@@ -628,13 +877,13 @@ function frame(t){
   }
   weatherI+=((weather==="clear"?0:1)-weatherI)*Math.min(1,dt*0.3);
   /* movement */
-  let mx=joyVec.x,mz=joyVec.y;
+  let mx=craftOpen?0:joyVec.x,mz=craftOpen?0:joyVec.y;
   if(keys.KeyW)mz-=1;if(keys.KeyS)mz+=1;if(keys.KeyA)mx-=1;if(keys.KeyD)mx+=1;
   const len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len}
-  const sp=genome.speed*(player.fly?1.8:1);
+  const sprinting=sprintOn||Math.hypot(joyVec.x,joyVec.y)>0.93||keys.ShiftLeft&&!player.fly;
+  const sp=genome.speed*(player.fly?1.8:sprinting?1.75:1);
   const sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);
-  moveAxis("x",(mx*cos+mz*sin)*sp*dt);
-  moveAxis("z",(-mx*sin+mz*cos)*sp*dt);
+  moveHorizontal((mx*cos+mz*sin)*sp*dt,(-mx*sin+mz*cos)*sp*dt);
   if(player.fly){
     if(btnState.jump||keys.Space)moveAxis("y",sp*0.9*dt);
     if(btnState.down||keys.ShiftLeft)moveAxis("y",-sp*0.9*dt);
@@ -645,21 +894,45 @@ function frame(t){
     if((btnState.jump||keys.Space)&&Math.abs(player.y-before)<0.001&&player.vy<=0)
       player.vy=genome.jump;
   }
-  /* mobs */
+  /* mobs: population follows the player, never piles up at spawn */
+  mobSpawnTimer-=dt;
+  mobs=mobs.filter(m=>Math.hypot(m.x-player.x,m.z-player.z)<52);
+  if(mobSpawnTimer<=0){mobSpawnTimer=2.5;
+    if(mobs.length<14)spawnOne();}
   for(const m of mobs){
     m.timer-=dt;m.flash=Math.max(0,m.flash-dt);m.cool-=dt;
+    m.aggroT=Math.max(0,(m.aggroT||0)-dt);m.panicT=Math.max(0,(m.panicT||0)-dt);
     const dx=player.x-m.x,dz=player.z-m.z,dist=Math.hypot(dx,dz);
-    let heading=m.heading,speed=m.sp.speed*0.5;
-    if(m.sp.aggro>0.55&&dist<16){heading=Math.atan2(dx,dz);speed=m.sp.speed}
-    else if(m.sp.aggro<0.2&&dist<6){heading=Math.atan2(-dx,-dz);speed=m.sp.speed}
-    else if(m.timer<=0){m.timer=2+Math.random()*3;m.heading=Math.random()*Math.PI*2}
-    m.x+=Math.sin(heading)*speed*dt;m.z+=Math.cos(heading)*speed*dt;
-    if(m.sp.fly){m.y+=Math.sin(t/600+m.x)*dt*1.2;
-      m.y=Math.max(terrainHeight(Math.floor(m.x),Math.floor(m.z))+2,m.y)}
-    else{const g=terrainHeight(Math.floor(m.x),Math.floor(m.z))+1;
+    let heading=m.heading,speed=m.sp.speed*0.55;
+    // Only hunters (and a provoked giant) come for you; timid species
+    // flee when you get close or hit them. Everyone else walks their
+    // own path as if you were not there.
+    const hostile=m.sp.role==='hunter'&&dist<16
+               ||m.sp.role==='giant'&&m.aggroT>0;
+    const fleeing=(m.sp.flees&&dist<6)||((m.panicT||0)>0&&!hostile);
+    if(hostile&&dist>1.1){heading=Math.atan2(dx,dz);speed=m.sp.speed}
+    else if(fleeing){heading=Math.atan2(-dx,-dz);speed=m.sp.speed*1.15}
+    else if(m.timer<=0){m.timer=1.5+Math.random()*3;
+      m.heading=Math.random()*Math.PI*2;
+      m.idle=Math.random()<0.25}
+    if(m.idle&&!hostile&&!fleeing)speed=0;
+    // separation so they never stack into one blob
+    let sx=0,sz=0;
+    for(const o of mobs){if(o===m)continue;
+      const ox=m.x-o.x,oz=m.z-o.z,od=Math.hypot(ox,oz);
+      if(od>0.01&&od<1.6){sx+=ox/od*(1.6-od);sz+=oz/od*(1.6-od)}}
+    m.heading=heading;
+    m.x+=(Math.sin(heading)*speed+sx*1.4)*dt;
+    m.z+=(Math.cos(heading)*speed+sz*1.4)*dt;
+    if(m.sp.fly){
+      const g=terrainHeight(Math.floor(m.x),Math.floor(m.z));
+      const target=Math.max(g+4,player.y+3)+Math.sin(t/700+m.phase)*1.5;
+      m.y+=(target-m.y)*Math.min(1,dt*0.8);
+    }else{const g=terrainHeight(Math.floor(m.x),Math.floor(m.z))+1;
       m.vy-=genome.gravity*dt;m.y+=m.vy*dt;if(m.y<g){m.y=g;m.vy=0}}
-    if(dist<1.4&&Math.abs(player.y-m.y)<2&&m.sp.aggro>0.55&&m.cool<=0){
-      m.cool=1;player.health-=2;beep(160,0.2,"sine",0.08);
+    if(dist<1.5&&Math.abs(player.y-m.y)<2.2&&hostile&&m.cool<=0){
+      m.cool=1;player.health-=m.sp.role==='giant'?4:2;beep(160,0.2,"sine",0.08);
+      toast('❤ '+Math.ceil(player.health));
       if(player.health<=0){player.health=20;player.x=8.5;player.z=8.5;
         player.y=terrainHeight(8,8)+3;spawnMobs()}
     }
@@ -683,6 +956,7 @@ function frame(t){
   gl.uniform3f(uFog,sky[0],sky[1],sky[2]);
   gl.uniform1f(uFogD,weather==="clear"?90:45);
   gl.bindTexture(gl.TEXTURE_2D,atlasTex);
+  gl.uniform3f(uTint,1,1,1);
   for(const c of chunks.values()){
     gl.bindBuffer(gl.ARRAY_BUFFER,c.pb);gl.enableVertexAttribArray(aP);
     gl.vertexAttribPointer(aP,3,gl.FLOAT,false,0,0);
@@ -693,20 +967,39 @@ function frame(t){
     gl.drawArrays(gl.TRIANGLES,0,c.count);
   }
   for(const m of mobs){
-    const s=m.sp.size,shade=m.flash>0?2.2:1.15;
-    drawBox(m.x,m.y,m.z,0.9*s,0.65*s,1.2*s,8,shade);           // body (leaf tile tint)
-    drawBox(m.x,m.y+0.6*s,m.z+0.55*s,0.55*s,0.5*s,0.55*s,17,shade); // head (glow tile)
-    if(m.sp.fly){const flap=Math.sin(t/90)*0.3;
-      drawBox(m.x-0.8*s,m.y+0.55*s+flap,m.z,0.9*s,0.06,0.6*s,16,1.1);
-      drawBox(m.x+0.8*s,m.y+0.55*s-flap,m.z,0.9*s,0.06,0.6*s,16,1.1);}
+    const s=m.sp.size,shade=m.flash>0?2.4:1.2;
+    const body=hsv(m.sp.hue,0.55,0.85),accent=hsv(m.sp.accent,0.7,0.95);
+    const hx=Math.sin(m.heading),hz=Math.cos(m.heading);
+    const legY=m.sp.fly?0:0.32*s, swing=m.sp.fly?0:Math.sin(t/140+m.phase)*0.14*s;
+    gl.uniform3f(uTint,body[0]*1.6,body[1]*1.6,body[2]*1.6);
+    drawBox(m.x,m.y+legY,m.z,0.9*s,0.65*s,1.2*s,3,shade);              // body
+    gl.uniform3f(uTint,accent[0]*1.6,accent[1]*1.6,accent[2]*1.6);
+    drawBox(m.x+hx*0.62*s,m.y+legY+0.42*s,m.z+hz*0.62*s,
+            0.55*s,0.5*s,0.55*s,3,shade);                              // head
+    drawBox(m.x,m.y+legY+0.62*s,m.z,0.5*s,0.16*s,0.8*s,3,shade);       // back stripe
+    gl.uniform3f(uTint,body[0]*1.1,body[1]*1.1,body[2]*1.1);
+    if(!m.sp.fly)for(const[lx,lz,ph]of[[-0.3,0.4,0],[0.3,0.4,1],[-0.3,-0.4,1],[0.3,-0.4,0]])
+      drawBox(m.x+lx*s+hx*swing*(ph?1:-1),m.y,m.z+lz*s+hz*swing*(ph?1:-1),
+              0.2*s,0.34*s,0.2*s,3,shade);                             // legs
+    gl.uniform3f(uTint,0.05,0.05,0.05);
+    for(const ex of[-0.16,0.16])
+      drawBox(m.x+hx*0.92*s+hz*ex*s,m.y+legY+0.62*s,m.z+hz*0.92*s-hx*ex*s,
+              0.09*s,0.09*s,0.09*s,3,1.4);                             // eyes
+    if(m.sp.fly){const flap=Math.sin(t/90+m.phase)*0.3;
+      gl.uniform3f(uTint,accent[0]*1.4,accent[1]*1.4,accent[2]*1.4);
+      drawBox(m.x-0.85*s,m.y+0.6*s+flap,m.z,1.0*s,0.06,0.6*s,16,1.1);
+      drawBox(m.x+0.85*s,m.y+0.6*s-flap,m.z,1.0*s,0.06,0.6*s,16,1.1);}
   }
+  gl.uniform3f(uTint,1,1,1);
   const biomeFa={plains:"دشت",forest:"جنگل",desert:"بیابون",snow:"برفی",jungle:"جنگل انبوه",
     swamp:"باتلاق",mesa:"مسا",alpine:"آلپاین",crystal:"ژرفای کریستالی"};
   hudEl.innerHTML="❤ "+Math.ceil(player.health)+" &nbsp; seed "+seedStr+
     "<br>بیوم: "+(biomeFa[biomeAt(Math.floor(player.x),Math.floor(player.y),Math.floor(player.z))]||"")+
     " &nbsp; ارتفاع: "+Math.floor(player.y)+
     (weather!=="clear"?"<br>"+(weather==="rain"?"🌧 بارون":"🌨 برف"):"")+
-    "<br>گونه‌ها: "+species.map(s=>s.name).join("، ");
+    "<br>گونه‌ها: "+species.map(s=>s.name).join("، ")+
+    (()=>{const hit=raycast(10);
+      return hit?"<br>🎯 "+(BLOCK_FA[hit.b]||"بلوک"):""})();
 }
 /* ============ Start ============ */
 document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{
